@@ -1,0 +1,14 @@
+# Toolbar: Slim
+
+Makes the window toolbar lower and tidier:
+
+- smaller toolbar buttons and less space above and below them;
+- the transport buttons (play, stop, record...) sit next to the transport display, in the middle;
+- the Add menu sits next to File, on the left, and the Edit menu with its buttons at the right edge;
+- the transport display is one line high: tempo and time signature, position and time, and the punch buttons side by side, and the key field shows its scale dots beside the key name;
+- the master recorder (record button, folder button and level bar at the end of the transport display) is left out;
+- the toolbar moves up into the window's header row, in place of the logo, next to the tabs: one row instead of two. The window buttons (full screen, minimise, maximise, close) are left out.
+
+Settings > Mods > Toolbar: Slim sets the toolbar's height (Toolbar height, a little lower to a little taller) and chooses what it shows, and applies at once: the Bitwig logo, the window buttons, the master recorder, each part of the transport display (meters, tempo and time signature, position and time, punch, automation, key and scale, and the BPM / SIG / KEY labels) and each of the Edit menu's quick buttons (undo, redo, cut, copy, paste, duplicate, delete). The window buttons, the master recorder, duplicate and delete are off at first.
+
+Built against 6.1.4. Restart after installing.
