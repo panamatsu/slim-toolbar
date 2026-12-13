@@ -11,4 +11,6 @@ Makes the window toolbar lower and tidier:
 
 Settings > Mods > Toolbar: Slim sets the toolbar's height (Toolbar height, a little lower to a little taller) and chooses what it shows, and applies at once: the Bitwig logo, the window buttons, the master recorder, each part of the transport display (meters, tempo and time signature, position and time, punch, automation, key and scale, and the BPM / SIG / KEY labels) and each of the Edit menu's quick buttons (undo, redo, cut, copy, paste, duplicate, delete). The window buttons, the master recorder, duplicate and delete are off at first.
 
+Made to go with [Panel: Project Tabs](https://github.com/panamatsu/project-tabs-panel), which moves the project tabs out of the header into a vertical list, so the toolbar has the header row to itself. It works without it, next to the tabs.
+
 Built against 6.1.4. Restart after installing.
