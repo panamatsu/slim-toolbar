@@ -622,7 +622,7 @@ public final class SlimToolbar {
     private static final int TRANSPORT_KEPT = 3;
 
     /**
-     * What can be hidden, in order: the labels; the display's scale, key, loop group, punch group and meters (each
+     * What can be hidden, in order: the labels; the display's scale, key, punch group, automation group and meters (each
      * with its separator); the time beside the position; the Edit group; the transport buttons after record.
      */
     private static java.util.List<java.util.List<dve>> units(dve header, dWb main) {
@@ -1118,7 +1118,7 @@ public final class SlimToolbar {
     private static final Map<dve, String> QUICK = new WeakHashMap<>();
     /** The display's main row: child index to the setting that shows it. Each goes with the separator before it. */
     private static final int[] DISPLAY_PARTS = {0, 2, 4, 6, 8, 10}; // 12 is the master recorder: RECORDER
-    private static final String[] DISPLAY_IDS = {"show-meters", "show-tempo", "show-position", "show-punch", "show-loop", "show-key"};
+    private static final String[] DISPLAY_IDS = {"show-meters", "show-tempo", "show-position", "show-loop", "show-punch", "show-key"};
 
     /** Shows or hides the display's parts and labels by their settings (only where that changes something). */
     private static void applyDisplay(dWb main, boolean mayShow) {
