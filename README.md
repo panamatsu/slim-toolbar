@@ -1,4 +1,8 @@
+
+
+
 # Toolbar: Slim
+https://github.com/user-attachments/assets/f476e36c-6846-48b2-9157-dab426cd3efb
 
 A slimmer Bitwig header: the toolbar and the transport share a single, lower row, and you choose what it shows.
 
