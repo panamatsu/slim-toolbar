@@ -32,6 +32,7 @@ public final class SlimToolbarSettings implements PreferenceProvider {
         add("show-play", "Play menu", true);
         add("show-window-buttons", "Window buttons", false);
         add("show-recorder", "Master recorder", false);
+        add("show-transport-extra", "Transport: Fill button", true);
         add("show-meters", "Display: CPU and level meters", true);
         add("show-tempo", "Display: tempo and time signature", true);
         add("show-position", "Display: position and time", true);
@@ -40,6 +41,7 @@ public final class SlimToolbarSettings implements PreferenceProvider {
         add("show-loop", "Display: automation buttons", true);
         add("show-key", "Display: key and scale", true);
         add("show-labels", "Display: BPM, SIG and KEY labels", true);
+        add("show-transport-outline", "Display: coloured outline while playing or recording", true);
         // the Edit menu's quick buttons, by their icon
         boolean dupDel = STORE.getBoolean("show-duplicate-delete", false); // the earlier single setting
         add("edit-undo", "Edit: undo", true);
@@ -64,6 +66,8 @@ public final class SlimToolbarSettings implements PreferenceProvider {
     static boolean showRecorder() { return shown("show-recorder"); }
     static boolean showWindowButtons() { return shown("show-window-buttons"); }
     static boolean showLogo() { return shown("show-logo"); }
+    static boolean showTransportExtra() { return shown("show-transport-extra"); }
+    static boolean showTransportOutline() { return shown("show-transport-outline"); }
 
     /** A quick button of the Edit menu, by its icon ("undo.svg"): shown unless its setting is off; others always. */
     static boolean showQuick(String icon) {

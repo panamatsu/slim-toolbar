@@ -640,7 +640,92 @@ public final class SlimToolbar {
      */
     private static final Set<dve> TALL = Collections.newSetFromMap(new WeakHashMap<>());
 
+    /** Transport buttons hidden by the "button after automation write" setting. */
+    private static final Set<dve> HIDDEN_EXTRA = Collections.newSetFromMap(new WeakHashMap<>());
+    /** Transport buttons already given the slim width. */
+    private static final Set<dve> EVEN_BUTTONS = Collections.newSetFromMap(new WeakHashMap<>());
+
+    /**
+     * The transport's icon buttons all get the width of play, stop and record (aCf.BNq(), slim): the automation
+     * write button and the one after it (aok) came 35 wide, their icons further apart than the others.
+     * Groups (dWY, dXD) are left as they are: their buttons inside are set one by one.
+     */
+    private static void evenTransport() {
+        com.bitwig.base.geom.IBe h = com.bitwig.base.geom.IBe.cfM;
+        for (dWb row : new java.util.ArrayList<>(TRANSPORT_ROWS)) {
+            if (row == null) continue;
+            java.util.List<?> kids = row.jm_();
+            if (kids == null) continue;
+            for (Object k : kids) {
+                if (!(k instanceof dve d)) continue;
+                if (d instanceof bitwig.obf.dWY group) {
+                    java.util.List<?> in = group.jm_();
+                    if (in != null) for (Object i : in) if (i instanceof dve x) evenButton(x, h);
+                } else if (d instanceof bitwig.obf.dAd || d instanceof bitwig.obf.aok) {
+                    evenButton(d, h);
+                }
+                if (d instanceof bitwig.obf.aok holder) { // Fill: a holder sized by its button (dzO, a dAd)
+                    dve inner = holder.Lcd();
+                    if (inner != null) evenButton(inner, h);
+                }
+                if (d instanceof bitwig.obf.aok) { // the button after automation write: a setting may leave it out
+                    // only what the setting hid is shown again: Bitwig keeps another of these hidden on its own
+                    boolean show = SlimToolbarSettings.showTransportExtra();
+                    if (!show && d.uev()) { HIDDEN_EXTRA.add(d); d.Dah(false); once("the button after automation write left out"); }
+                    else if (show && HIDDEN_EXTRA.remove(d)) d.Dah(true);
+                }
+            }
+        }
+    }
+
+    private static void evenButton(dve d, com.bitwig.base.geom.IBe h) {
+        if (EVEN_BUTTONS.contains(d)) return;
+        if (!(d instanceof bitwig.obf.dAd) && !(d instanceof bitwig.obf.dAa) && !(d instanceof bitwig.obf.aok)) return;
+        if (d.fJR(h) <= BUTTON_WIDTH + 3) return; // already as wide as play (not noted: it may be measured before its icon)
+        EVEN_BUTTONS.add(d);
+        // its sizes are cached (dve.PNt keeps iH_ in Nnn): emptied (Liq) after this event, then laid out again
+        bitwig.obf.dpN.TVZ().runAtEndOfCurrentEvent(() -> {
+            try {
+                // the whole transport row: its groups (dWY) keep their own cached width too
+                dve top = d;
+                for (dve x = d; x != null; x = x.RbC()) if (x instanceof dWb r && TRANSPORT_ROWS.contains(r)) top = x;
+                top.Liq();
+                for (dve x = d; x != null; x = x.RbC()) x.jbi();
+            } catch (Throwable t) { error("resizing a transport button", t); }
+        });
+        once("transport buttons evenly spaced");
+    }
+
+    /** Play's width: the slim button and its padding. */
+    private static final long EVEN_WIDTH = BUTTON_WIDTH + 3;
+
+    private static com.bitwig.base.geom.tfK evenWidth(com.bitwig.base.geom.tfK pref, dve d) {
+        if (pref == null || EVEN_BUTTONS.isEmpty() || !EVEN_BUTTONS.contains(d)) return pref;
+        com.bitwig.base.geom.IBe h = com.bitwig.base.geom.IBe.cfM;
+        if (pref.FzB() <= EVEN_WIDTH) return pref;
+        com.bitwig.base.geom.tfK out = pref.Hnt(); // a copy (width FzB(), height IwV())
+        out.cfM(h, EVEN_WIDTH);
+        return out;
+    }
+
+    /**
+     * Its minimum width (icon and style padding): the button's width spec (aCf.BNq(), JY2) is the larger of the slim
+     * width and this minimum, so this is what made the automation button 35 wide.
+     */
+    @Hook(id = "even-button-min-width", target = bitwig.obf.dAd.class, method = "mL_()Lcom/bitwig/base/geom/tfK;", at = At.WRAP_RETURN)
+    public static com.bitwig.base.geom.tfK evenButtonMinWidth(@Return com.bitwig.base.geom.tfK min, @This bitwig.obf.dAd d) {
+        try { return evenWidth(min, d); } catch (Throwable t) { error("a transport button's width", t); return min; }
+    }
+
+    /** A transport icon button's preferred width (its icon and its style's padding): play's. */
+    @Hook(id = "even-button-width", target = bitwig.obf.dAd.class, method = "iH_()Lcom/bitwig/base/geom/tfK;", at = At.WRAP_RETURN)
+    public static com.bitwig.base.geom.tfK evenButtonWidth(@Return com.bitwig.base.geom.tfK pref, @This bitwig.obf.dAd d) {
+        try { return evenWidth(pref, d); } catch (Throwable t) { error("a transport button's width", t); return pref; }
+    }
+
+
     private static void markTall(dYc header) {
+        try { evenTransport(); } catch (Throwable t) { error("spacing the transport buttons", t); }
         // the header and its wrappers, up to the window body (doq) that lays them out
         for (dve x = header; x != null && !(x instanceof doq); x = x.RbC()) TALL.add(x);
         for (dYc row : new java.util.ArrayList<>(PADS.keySet())) {
@@ -1052,9 +1137,19 @@ public final class SlimToolbar {
     // becomes one line, wider, the name a little lower, and the dots go between the name and the arrow.
 
     /** The key field's size, in interface units (Bitwig: 60 x 35). */
-    private static final long KEY_W = 122, KEY_H = 18;
-    /** From the dots' start to the field's right edge: the dots (48 units), a gap and the arrow (14). */
-    private static final long DOTS_FROM_RIGHT = 62;
+    private static final long KEY_W = 113, KEY_H = 18;
+    /**
+     * From the dots' start to the field's right edge: the dots (48 units) and a little room. No menu arrow: the
+     * room is as wide as the box's own on the left (4 pixels inside its outline).
+     */
+    private static final long DOTS_FROM_RIGHT = 53;
+
+    /** The key field's menu arrow is left out: the field still opens its menu on a click. */
+    @Hook(id = "key-no-arrow", target = aql.class, method = "cfM(Lcom/bitwig/graphics/SYo;)V", at = At.REPLACE_CALL,
+            callOwner = aql.class, call = "cfM(Lcom/bitwig/graphics/SYo;Liok;)V", occurrence = 1)
+    public static void keyNoArrow(aql field, com.bitwig.graphics.SYo g, iok colour) {
+        once("key field without its menu arrow");
+    }
 
     @Hook(id = "key-size", target = aql.class, method = "iH_()Lcom/bitwig/base/geom/tfK;", at = At.REPLACE_CALL,
             callOwner = aql.class, call = "IwV(JJ)Lcom/bitwig/base/geom/tfK;", occurrence = 1)
@@ -1243,6 +1338,10 @@ public final class SlimToolbar {
     /** Called by the settings: shows or hides every part already built, in every window. */
     /** Shows or hides the optional parts as the settings say (no relayout of its own). */
     private static void applyVisibility() {
+        try { // the Fill setting: a setting's change does not lay the header out again, so it is applied here
+            evenTransport();
+            for (dWb row : new java.util.ArrayList<>(TRANSPORT_ROWS)) if (row != null) row.jbi();
+        } catch (Throwable t) { error("the transport's buttons", t); }
         show(RECORDER, SlimToolbarSettings.showRecorder());
         show(WINDOW_BUTTONS, SlimToolbarSettings.showWindowButtons());
         show(LOGO, SlimToolbarSettings.showLogo());
@@ -1664,7 +1763,13 @@ public final class SlimToolbar {
 
     private static final double BOX_RADIUS = 8.0;           // the theme's "Rounded (Large)"
     private static final double OUTLINE_WIDTH = 1.0;
-    private static final float OUTLINE_LIGHTEN = 0.144f;    // #272727 fill -> #464646
+    /** The outline's width while playing or recording, when it takes the transport's colour. */
+    private static final double ACTIVE_OUTLINE_WIDTH = 2.0;
+    /** How long the outline takes to change colour and width when the transport starts or stops. */
+    private static final long OUTLINE_FADE_NS = 120_000_000L;
+    /** How far the display's content is moved up in its box, in units. */
+    private static final int CONTENT_LIFT = 1;
+    private static final float OUTLINE_LIGHTEN = 0.20f;     // #272727 fill -> #525252 (stands out from the header, #373737)
     private static final float PLAY_MIX = 0.55f, RECORD_MIX = 0.70f;
     private static final iok TOP_SHADE = new iok(0f, 0f, 0f, 0.35f);
 
@@ -1677,6 +1782,12 @@ public final class SlimToolbar {
         final com.bitwig.ramona.core.sQv engine;
         bitwig.obf.foz listener;
         volatile boolean queued;
+        /** The outline's transition: the state it goes to, when it started, and the colour and width it left. */
+        int shownState = -1;
+        long changedAt;
+        iok fromColour, lastColour;
+        double fromWidth = OUTLINE_WIDTH, lastWidth = OUTLINE_WIDTH;
+        boolean repaintQueued;
 
         Live(dnF box, bitwig.obf.bft position, bitwig.obf.QSF transport, com.bitwig.ramona.core.sQv engine) {
             this.engine = engine;
@@ -1754,6 +1865,14 @@ public final class SlimToolbar {
             callOwner = dnF.class, call = "cfM(Ldve;IIII)LdnF;", occurrence = 1)
     public static dnF displayBox(dve row, int a, int b, int c, int d) {
         dnF box = dnF.cfM(row, a, b, c, d);
+        try {
+            // the content sat 1 unit low in the box (3 above the text, 1 below): it moves up one
+            // (Bitwig's -1 and -1, used as they are: the content spans a unit past the box at the top and the bottom)
+            box.dEI(box.NGa() - CONTENT_LIFT);
+            box.OzW(box.bnN() + CONTENT_LIFT);
+        } catch (Throwable t) {
+            error("lifting the display's content", t);
+        }
         try {
             Live live = new Live(box, buildingPosition, buildingTransport, buildingEngine);
             buildingEngine = null;
@@ -1903,20 +2022,46 @@ public final class SlimToolbar {
             if (w <= 2 * BOX_RADIUS || h <= 2) return;
             iok fill = box.PEn().Ai().cfM(box);
             iok outline = fill.cfM(iok.MRY, OUTLINE_LIGHTEN);
-            int state = live.state();
+            int state = SlimToolbarSettings.showTransportOutline() ? live.state() : 0; // the setting off: always the idle outline
             if (state == 1) outline = outline.cfM(box.PEn().z().cfM(box), PLAY_MIX);
             else if (state == 2) outline = outline.cfM(box.PEn().LIK().cfM(box), RECORD_MIX);
+            // playing or recording, the coloured outline is twice as thick
+            double sw = state != 0 ? ACTIVE_OUTLINE_WIDTH : OUTLINE_WIDTH;
+            // a quick transition from the colour and width shown to the new ones
+            long now = System.nanoTime();
+            if (state != live.shownState) {
+                boolean first = live.shownState < 0 || live.lastColour == null;
+                live.shownState = state;
+                live.changedAt = first ? now - OUTLINE_FADE_NS : now;
+                live.fromColour = live.lastColour;
+                live.fromWidth = live.lastWidth;
+            }
+            double t = Math.min(1.0, (now - live.changedAt) / (double) OUTLINE_FADE_NS);
+            if (t < 1.0 && live.fromColour != null) {
+                double e = 1.0 - (1.0 - t) * (1.0 - t); // ease out
+                outline = live.fromColour.cfM(outline, (float) e);
+                sw = live.fromWidth + (sw - live.fromWidth) * e;
+                if (!live.repaintQueued) {
+                    live.repaintQueued = true;
+                    bitwig.obf.dpN.TVZ().runAtEndOfCurrentEvent(() -> {
+                        live.repaintQueued = false;
+                        try { box.jbi(); } catch (Throwable x) { error("the outline's transition", x); }
+                    });
+                }
+            }
+            live.lastColour = outline;
+            live.lastWidth = sw;
 
             g.qoU();
             g.Hnt(TOP_SHADE); // a dark line inside the top edge: the box reads as a recess
-            g.MRY(BOX_RADIUS * 0.6, OUTLINE_WIDTH, w - 1.2 * BOX_RADIUS, 1.0);
+            g.MRY(BOX_RADIUS * 0.6, sw, w - 1.2 * BOX_RADIUS, 1.0);
             g.wGc();
             g.ucQ();
 
             g.qoU();
             g.Hnt(fill); // the line just inside the bottom edge in the fill's colour: the fill's own light bottom edge
             // and the outline made a 2-pixel light band there (1 at the top): the bottom looked heavier
-            g.MRY(BOX_RADIUS * 0.6, h - 2 * OUTLINE_WIDTH, w - 1.2 * BOX_RADIUS, OUTLINE_WIDTH);
+            g.MRY(BOX_RADIUS * 0.6, h - 2 * sw, w - 1.2 * BOX_RADIUS, sw);
             g.wGc();
             g.ucQ();
 
@@ -1924,9 +2069,9 @@ public final class SlimToolbar {
             g.Hnt(outline);
             // the stroke inside the box (half a line in from its edge), its corners following the fill's (no more
             // than half the box's height: a low box would get corners that don't meet the fill's)
-            double in = 0.5 * OUTLINE_WIDTH, r = Math.min(BOX_RADIUS, h / 2.0) - in;
+            double in = 0.5 * sw, r = Math.min(BOX_RADIUS, h / 2.0) - in;
             g.cfM(in, in, w - 2 * in, h - 2 * in, Math.max(0.0, r),
-                    EnumSet.allOf(com.bitwig.base.geom.hgq.class), OUTLINE_WIDTH);
+                    EnumSet.allOf(com.bitwig.base.geom.hgq.class), sw);
             g.ucQ();
             engineDot(live, g, h);
         } catch (Throwable t) {
