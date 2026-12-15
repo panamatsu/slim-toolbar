@@ -25,7 +25,6 @@ public final class SlimToolbarSettings implements PreferenceProvider {
     private static void add(String id, String label, boolean def) { ALL.put(id, new Object[] {label, def}); }
 
     static {
-        add("show-logo", "Bitwig logo", true);
         add("show-button-boxes", "Boxes around the text buttons", true);
         add("show-file", "File menu", true);
         add("show-add", "Add menu", true);
@@ -65,7 +64,8 @@ public final class SlimToolbarSettings implements PreferenceProvider {
 
     static boolean showRecorder() { return shown("show-recorder"); }
     static boolean showWindowButtons() { return shown("show-window-buttons"); }
-    static boolean showLogo() { return shown("show-logo"); }
+    /** The Bitwig logo is always shown: the toolbar keeps Bitwig's own look. */
+    static boolean showLogo() { return true; }
     static boolean showTransportExtra() { return shown("show-transport-extra"); }
     static boolean showTransportOutline() { return shown("show-transport-outline"); }
 

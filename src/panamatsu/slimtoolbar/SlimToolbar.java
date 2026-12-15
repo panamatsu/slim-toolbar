@@ -336,7 +336,7 @@ public final class SlimToolbar {
                 long rl = row.Hnt != null ? row.Hnt.TtY(h) : 0L;
                 long rr = row.IwV != null ? row.IwV.TtY(h) : 0L;
                 long display = row.FzB != null ? row.FzB.TtY(h) - pads[0].TtY(h) - pads[1].TtY(h) : 0L;
-                unskew(row, slotW - 2L * Math.max(rl, rr) - display);
+                // the pads stay 0 wide: the display is placed on the window's centre by placeMiddle instead
             }
         } catch (Throwable t) {
             error("placing the display's pads", t);
@@ -367,6 +367,67 @@ public final class SlimToolbar {
         if (depth > 24) return;
         java.util.List<?> kids = d instanceof bitwig.obf.dvW c ? c.jm_() : d.vJT();
         if (kids != null) for (Object k : kids) if (k instanceof dve x) slimMenus(x, depth + 1);
+    }
+
+    // ---- the display box on the window's centre ----
+    // A three-slot row (dYc.iK_) places its left part from 0 to L, its middle from L to w - R and its right part
+    // from w - R to w (dJY.cfM(child, start, end, axis, align)). In the toolbar row the middle (the display) is
+    // moved so its box sits on the window's centre, whatever the header holds at its sides (the logo, the menus,
+    // the icons): the left part then ends where the middle starts (the transport buttons stay against the display)
+    // and the right part starts where it ends. The middle keeps its size; it is not moved past either part's minimum.
+
+    /** The right part's start worked out when the middle was placed, for the right part's own placement. */
+    private static long middleEnd = -1;
+
+    @Hook(id = "middle-on-centre", target = dYc.class, method = "iK_()V", at = At.REPLACE_CALL,
+            callOwner = bitwig.obf.dJY.class, call = "cfM(Ldve;JJLcom/bitwig/base/geom/IBe;F)V", occurrence = 3)
+    public static void middleOnCentre(dve middle, long start, long end, com.bitwig.base.geom.IBe axis, float align) {
+        middleEnd = -1;
+        try {
+            dve parent = middle.RbC();
+            if (parent instanceof dYc row && PADS.containsKey(row) && axis == com.bitwig.base.geom.IBe.cfM) {
+                long w = row.TMF(axis), m = end - start;
+                long rowX = 0;
+                dve top = row;
+                for (dve d = row; d != null; d = d.RbC()) { rowX += d.zab(); top = d; }
+                long window = top.Sxo();
+                // the box's centre inside the middle, as the last layout placed it (half the middle before that)
+                long boxCentre = m / 2;
+                for (dnF box : BOXES.keySet()) {
+                    if (box == null || !attached(box, middle) || box.Sxo() <= 0) continue;
+                    long x = 0;
+                    for (dve d = box; d != null && d != middle; d = d.RbC()) x += d.zab();
+                    boxCentre = x + box.Sxo() / 2;
+                    break;
+                }
+                long p = window / 2 - rowX - boxCentre;
+                long lo = row.Hnt != null ? row.Hnt.TtY(axis) : 0L;
+                long hi = w - m - (row.IwV != null ? row.IwV.TtY(axis) : 0L);
+                if (window > 0 && hi >= lo) {
+                    p = Math.max(lo, Math.min(hi, p));
+                    if (row.Hnt != null) bitwig.obf.dJY.cfM(row.Hnt, 0L, p, axis, 0f); // the left part ends at the middle
+                    bitwig.obf.dJY.cfM(middle, p, p + m, axis, align);
+                    middleEnd = p + m;
+                    once("display box on the window's centre");
+                    return;
+                }
+            }
+        } catch (Throwable t) {
+            error("placing the display on the centre", t);
+        }
+        bitwig.obf.dJY.cfM(middle, start, end, axis, align);
+    }
+
+    @Hook(id = "right-after-middle", target = dYc.class, method = "iK_()V", at = At.REPLACE_CALL,
+            callOwner = bitwig.obf.dJY.class, call = "cfM(Ldve;JJLcom/bitwig/base/geom/IBe;F)V", occurrence = 5)
+    public static void rightAfterMiddle(dve right, long start, long end, com.bitwig.base.geom.IBe axis, float align) {
+        long from = middleEnd;
+        middleEnd = -1;
+        if (from >= 0 && from <= end && right.RbC() instanceof dYc row && PADS.containsKey(row)) {
+            bitwig.obf.dJY.cfM(right, from, end, axis, align);
+            return;
+        }
+        bitwig.obf.dJY.cfM(right, start, end, axis, align);
     }
 
     /** Moves the display back to the window's centre: a pad as wide as the skew on the side it would move away from. */
@@ -642,6 +703,10 @@ public final class SlimToolbar {
 
     /** Transport buttons hidden by the "button after automation write" setting. */
     private static final Set<dve> HIDDEN_EXTRA = Collections.newSetFromMap(new WeakHashMap<>());
+    /** Lines of the menu (Clip) and its pinned edit buttons already given {@link #PINNED_GAP}. */
+    private static final Set<dve> SPACED_LINES = Collections.newSetFromMap(new WeakHashMap<>());
+    /** Room between the menu (Clip) and its pinned edit buttons: Bitwig's own left them 7 pixels apart. */
+    private static final int PINNED_GAP = 7;
     /** Transport buttons already given the slim width. */
     private static final Set<dve> EVEN_BUTTONS = Collections.newSetFromMap(new WeakHashMap<>());
 
@@ -725,6 +790,21 @@ public final class SlimToolbar {
 
 
     private static void markTall(dYc header) {
+        try { // the pinned edit buttons: never squeezed below their width, and some room after the menu before them
+            com.bitwig.base.geom.IBe hz = com.bitwig.base.geom.IBe.cfM;
+            java.util.List<dve> quick;
+            synchronized (QUICK) { quick = new java.util.ArrayList<>(QUICK.keySet()); }
+            for (dve q : quick) {
+                if (q == null || !attached(q, header)) continue;
+                long pref = q.fJR(hz);
+                if (q.TtY(hz) < pref) { q.a_(new JY2(pref)); q.Liq(); once("pinned edit buttons kept at their width"); }
+                dve strip = q.RbC() != null ? q.RbC().RbC() : null; // button < its holder < the strip
+                if (strip instanceof dWo && strip.RbC() instanceof dWb line && SPACED_LINES.add(line)) {
+                    line.TMF(PINNED_GAP);
+                    line.Liq();
+                }
+            }
+        } catch (Throwable t) { error("spacing the pinned edit buttons", t); }
         try { evenTransport(); } catch (Throwable t) { error("spacing the transport buttons", t); }
         // the header and its wrappers, up to the window body (doq) that lays them out
         for (dve x = header; x != null && !(x instanceof doq); x = x.RbC()) TALL.add(x);
