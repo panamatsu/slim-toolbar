@@ -10,6 +10,7 @@ import bitwig.obf.aql; // the key (root note and scale) field in the transport d
 import bitwig.obf.dWa; // a widget's stretch weight in a row
 import bitwig.obf.dWb; // a row or column of widgets
 import bitwig.obf.dWh; // a separator line
+import bitwig.obf.doq; // a window body: the header above, the content below
 import bitwig.obf.dYc; // a row of three slots: left, middle, right
 import bitwig.obf.dAa; // a push button
 import bitwig.obf.dAd; // a toggle button (also the face of the toolbar's menus)
@@ -440,6 +441,15 @@ public final class SlimToolbar {
     @Hook(id = "fit-window", target = dYc.class, method = "iK_()V", at = At.ENTRY)
     public static void fitWindow(@This dYc row) {
         if (HEADER_ROWS.contains(row)) {
+            // a layout with new parts at the sides (the header fills in over several passes): the parts the settings hide are hidden now, as a setting's change would, so the
+            // centring is measured without them (it was measured with them, and jumped at the first change)
+            com.bitwig.base.geom.IBe h = com.bitwig.base.geom.IBe.cfM;
+            long sides = (row.Hnt != null ? row.Hnt.fJR(h) : 0L) * 100000L + (row.IwV != null ? row.IwV.fJR(h) : 0L);
+            Long before = SET_UP.put(row, sides);
+            if (before == null || before != sides) {
+                try { applyVisibility(); applyDisplay(displayRow(row), true); } catch (Throwable t) { error("the first layout's parts", t); }
+            }
+            markTall(row);
             presetPads(row);
         }
         if (HEADER_ROWS.isEmpty() || !HEADER_ROWS.contains(row)) return;
@@ -595,6 +605,66 @@ public final class SlimToolbar {
             error("the toolbar's lowest height", t);
         }
         return most;
+    }
+
+    /**
+     * The window body (doq) lays its header out at the header's own height, dve.NVA(), not at its preferred height:
+     * that stayed at the content's height (the setting's 0), so taller settings did nothing. A header holding one of
+     * our header rows gets the height the setting asks for, never less than its own.
+     */
+    @Hook(id = "header-layout-height", target = doq.class, method = "iK_()V", at = At.REPLACE_CALL,
+            callOwner = dve.class, call = "NVA()J", occurrence = 1)
+    public static long headerLayoutHeight(dve header) {
+        long own = header.NVA();
+        if (HEADER_ROWS.isEmpty()) return own;
+        try {
+            for (dYc row : new java.util.ArrayList<>(HEADER_ROWS)) {
+                if (row == null || !attached(row, header)) continue;
+                long floor = toolbarMinHeight(row);
+                if (floor <= 0) return own;
+                long want = Math.max(floor, HEADER_HEIGHT + SlimToolbarSettings.heightStep() * HEIGHT_STEP);
+                if (want != own) once("header laid out at the setting's height");
+                return want;
+            }
+        } catch (Throwable t) {
+            error("the header's layout height", t);
+        }
+        return own;
+    }
+
+    /**
+     * The widgets between a header and its toolbar row (its slot, the toolbar and their holders), and the row.
+     * A row lays a child out at the room it has, never above the child's maximum height (dve.iHb, in dJY.cfM), and their
+     * maximum came from their slim content: the header grew and the toolbar stayed. Theirs is raised to the
+     * header's height, so they take the room.
+     */
+    private static final Set<dve> TALL = Collections.newSetFromMap(new WeakHashMap<>());
+
+    private static void markTall(dYc header) {
+        // the header and its wrappers, up to the window body (doq) that lays them out
+        for (dve x = header; x != null && !(x instanceof doq); x = x.RbC()) TALL.add(x);
+        for (dYc row : new java.util.ArrayList<>(PADS.keySet())) {
+            if (row == null || !attached(row, header)) continue;
+            for (dve x = row; x != null && x != header; x = x.RbC()) TALL.add(x);
+        }
+        dnF[] boxes;
+        synchronized (DISPLAY_BOXES) { boxes = DISPLAY_BOXES.toArray(new dnF[0]); }
+        for (dnF b : boxes) {
+            if (b == null || !attached(b, header)) continue;
+            for (dve x = b; x != null && x != header; x = x.RbC()) TALL.add(x);
+        }
+    }
+
+    @Hook(id = "toolbar-max-height", target = bitwig.obf.dJY.class,
+            method = "cfM(Ldve;JJLcom/bitwig/base/geom/IBe;F)V", at = At.REPLACE_CALL,
+            callOwner = dve.class, call = "iHb(Lcom/bitwig/base/geom/IBe;)J", occurrence = 1)
+    public static long toolbarMaxHeight(dve d, com.bitwig.base.geom.IBe axis) {
+        long max = d.iHb(axis);
+        if (TALL.isEmpty() || axis != com.bitwig.base.geom.IBe.MRY || !TALL.contains(d)) return max;
+        long want = HEADER_HEIGHT + SlimToolbarSettings.heightStep() * HEIGHT_STEP;
+        if (max >= want) return max;
+        once("toolbar's maximum height raised");
+        return want;
     }
 
     @Hook(id = "header-pref-height", target = dYc.class, method = "iH_()Lcom/bitwig/base/geom/tfK;", at = At.WRAP_RETURN)
@@ -1171,13 +1241,8 @@ public final class SlimToolbar {
     }
 
     /** Called by the settings: shows or hides every part already built, in every window. */
-    static void applySettings() {
-        int m = displayMargin();
-        dnF[] boxes;
-        synchronized (DISPLAY_BOXES) { boxes = DISPLAY_BOXES.toArray(new dnF[0]); }
-        for (dnF b : boxes) try { b.dEI(m); b.OzW(m); } catch (Throwable t) { error("the display's room", t); }
-        for (dYc row : new java.util.ArrayList<>(HEADER_ROWS)) try { row.jbi(); } catch (Throwable t) { error("the toolbar's height", t); }
-        try { bml.preferences.Preferences.refreshBitwig(); } catch (Throwable t) { error("relaying out for the height", t); }
+    /** Shows or hides the optional parts as the settings say (no relayout of its own). */
+    private static void applyVisibility() {
         show(RECORDER, SlimToolbarSettings.showRecorder());
         show(WINDOW_BUTTONS, SlimToolbarSettings.showWindowButtons());
         show(LOGO, SlimToolbarSettings.showLogo());
@@ -1191,6 +1256,19 @@ public final class SlimToolbar {
         for (Map.Entry<dve, String> e : quick) {
             try { e.getKey().Dah(SlimToolbarSettings.showQuick(e.getValue())); e.getKey().jbi(); } catch (Throwable t) { error("a quick button", t); }
         }
+    }
+
+    /** Each header row's sides' widths when its parts were last set as the settings say. */
+    private static final Map<dYc, Long> SET_UP = new WeakHashMap<>();
+
+    static void applySettings() {
+        int m = displayMargin();
+        dnF[] boxes;
+        synchronized (DISPLAY_BOXES) { boxes = DISPLAY_BOXES.toArray(new dnF[0]); }
+        for (dnF b : boxes) try { b.dEI(m); b.OzW(m); } catch (Throwable t) { error("the display's room", t); }
+        for (dYc row : new java.util.ArrayList<>(HEADER_ROWS)) try { row.jbi(); } catch (Throwable t) { error("the toolbar's height", t); }
+        try { bml.preferences.Preferences.refreshBitwig(); } catch (Throwable t) { error("relaying out for the height", t); }
+        applyVisibility();
         for (dYc row : new java.util.ArrayList<>(HEADER_ROWS)) {
             try { applyDisplay(displayRow(row), true); row.jbi(); } catch (Throwable t) { error("the display's parts", t); }
         }
