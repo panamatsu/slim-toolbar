@@ -109,6 +109,7 @@ public final class SlimToolbar {
         spacer = null;
         editMenu = null;
         afterEdit = null;
+        menuButton(widget, "show-file");
         row.HL(widget);
     }
 
@@ -139,6 +140,7 @@ public final class SlimToolbar {
     @Hook(id = "add-add-menu", target = aCf.class, method = "MRY(LaBW;LaCp;Z)V", at = At.REPLACE_CALL,
             callOwner = dWb.class, call = "HL(Ldve;)V", occurrence = 4)
     public static void addAddMenu(dWb row, dve widget) {
+        menuButton(widget, "show-add");
         toLeft(row, widget);
         placePlayMenu(left != null ? left : row);
         dve held = spacer;
@@ -205,6 +207,7 @@ public final class SlimToolbar {
     public static void playMenuLeft(bitwig.obf.dWY group, dve menu) {
         if (menu == null) { group.HL(menu); return; }
         playMenu = menu;
+        menuButton(menu, "show-play");
         once("play menu held for the left row");
     }
 
@@ -994,7 +997,7 @@ public final class SlimToolbar {
     @Hook(id = "key-text-baseline", target = aql.class, method = "cfM(Lcom/bitwig/graphics/SYo;)V",
             at = At.REPLACE_CALL, callOwner = aql.class, call = "eLY(J)J", occurrence = 1)
     public static long keyTextBaseline(aql field, long units) {
-        return field.eLY(15L);
+        return field.eLY(units); // Bitwig's own baseline (14): the scale name keeps it, see keyTextWhole
     }
 
     /**
@@ -1005,20 +1008,40 @@ public final class SlimToolbar {
     @Hook(id = "key-text-whole", target = aql.class, method = "cfM(Lcom/bitwig/graphics/SYo;)V", at = At.REPLACE_CALL,
             callOwner = com.bitwig.graphics.SYo.class, call = "cfM(DDLjava/lang/String;Liok;)V", occurrence = 1)
     public static void keyTextWhole(com.bitwig.graphics.SYo g, double x, double y, String text, iok colour) {
-        g.cfM(Math.rint(x), Math.rint(y), text, colour);
+        // The two names need different baselines to stay put when the mouse repaints part of the field: the scale
+        // name Bitwig's (14 units, not rounded), the key name one unit lower (15), rounded.
+        double down = 1.0;
+        aql field = paintingKey;
+        if (field != null) try { down = field.eLY(15L) - field.eLY(14L); } catch (Throwable t) { down = 1.0; }
+        g.cfM(Math.rint(x), Math.rint(y + down), text, colour);
     }
 
     @Hook(id = "scale-text-whole", target = aql.class, method = "cfM(Lcom/bitwig/graphics/SYo;)V", at = At.REPLACE_CALL,
             callOwner = com.bitwig.graphics.SYo.class, call = "cfM(DDLjava/lang/String;Liok;)V", occurrence = 2)
     public static void scaleTextWhole(com.bitwig.graphics.SYo g, double x, double y, String text, iok colour) {
-        once("key and scale names at whole pixels");
-        g.cfM(Math.rint(x), Math.rint(y), text, colour);
+        // Bitwig places the scale name after the measured key name, and that measure changed under the mouse (the
+        // name moved). It is set against the dots instead: a place that does not depend on the key name.
+        aql field = paintingKey;
+        if (field != null && text != null) {
+            try {
+                double end = field.Sxo() - field.eLY(DOTS_FROM_RIGHT) - field.eLY(4L);
+                double right = end - g.cfM(text).Hnt();
+                if (false && right > x) x = right; // off: Bitwig's own place, after the key name
+
+            } catch (Throwable t) { error("placing the scale name", t); }
+        }
+        // y as Bitwig gives it: rounded, a partial repaint (under the mouse) put part of the name a pixel higher
+        g.cfM(x, y, text, colour); // not rounded: rounded, a repaint under the mouse moved it
     }
+
+    /** The key field being painted (noted by keyTextRoom, read by scaleTextWhole in the same paint). */
+    private static aql paintingKey;
 
     /** The room the name may use before it is shortened ("Maj" for "Major"): up to the dots. */
     @Hook(id = "key-text-room", target = aql.class, method = "cfM(Lcom/bitwig/graphics/SYo;)V",
             at = At.REPLACE_CALL, callOwner = aql.class, call = "Sxo()J", occurrence = 1)
     public static long keyTextRoom(aql field) {
+        paintingKey = field;
         return field.Sxo() - field.eLY(DOTS_FROM_RIGHT + 3L);
     }
 
@@ -1079,6 +1102,18 @@ public final class SlimToolbar {
     private static final java.util.Set<dve> RECORDER = java.util.Collections.newSetFromMap(new WeakHashMap<>());
     private static final java.util.Set<dve> WINDOW_BUTTONS = java.util.Collections.newSetFromMap(new WeakHashMap<>());
     private static final java.util.Set<dve> LOGO = java.util.Collections.newSetFromMap(new WeakHashMap<>());
+    /** The File, Add and Play menu buttons, with the setting that shows each. */
+    private static final Map<dve, String> MENU_BUTTONS = new WeakHashMap<>();
+
+    /** Notes a menu button and sets its visibility by its setting. */
+    private static void menuButton(dve button, String setting) {
+        if (button == null) return;
+        try {
+            synchronized (MENU_BUTTONS) { MENU_BUTTONS.put(button, setting); }
+            button.Dah(SlimToolbarSettings.shown(setting));
+        } catch (Throwable t) { error("a menu button", t); }
+    }
+
     /** The Edit menu's quick buttons, with their icon. */
     private static final Map<dve, String> QUICK = new WeakHashMap<>();
     /** The display's main row: child index to the setting that shows it. Each goes with the separator before it. */
@@ -1146,6 +1181,11 @@ public final class SlimToolbar {
         show(RECORDER, SlimToolbarSettings.showRecorder());
         show(WINDOW_BUTTONS, SlimToolbarSettings.showWindowButtons());
         show(LOGO, SlimToolbarSettings.showLogo());
+        java.util.List<Map.Entry<dve, String>> menus;
+        synchronized (MENU_BUTTONS) { menus = new java.util.ArrayList<>(MENU_BUTTONS.entrySet()); }
+        for (Map.Entry<dve, String> e : menus) {
+            try { e.getKey().Dah(SlimToolbarSettings.shown(e.getValue())); e.getKey().jbi(); } catch (Throwable t) { error("a menu button", t); }
+        }
         java.util.List<Map.Entry<dve, String>> quick;
         synchronized (QUICK) { quick = new java.util.ArrayList<>(QUICK.entrySet()); }
         for (Map.Entry<dve, String> e : quick) {
@@ -1509,6 +1549,21 @@ public final class SlimToolbar {
         return row;
     }
 
+    // ---- the "Activate audio engine" button: as high as the other toolbar buttons ----
+    // aCf.cfM(aBF, lBQ) gives it a height of its own (kn.cfM()) with dAa.MRY(svm), its 2nd dAa.MRY there.
+
+    @Hook(id = "engine-button-height", target = aCf.class, method = "cfM(LaBF;Lcom/bitwig/ramona/core/lBQ;)Ldve;",
+            at = At.REPLACE_CALL, callOwner = dAa.class, call = "MRY(Lsvm;)V", occurrence = 2)
+    public static void engineButtonHeight(dAa button, svm height) {
+        try {
+            button.MRY(aCf.ERO());
+            once("engine button as high as the others");
+        } catch (Throwable t) {
+            error("the engine button's height", t);
+            button.MRY(height);
+        }
+    }
+
     // ---- room above and below the display ----
 
     /** The display's outer margins (Bitwig: 2, 2, 0, 0): some room above and below its box. */
@@ -1540,14 +1595,29 @@ public final class SlimToolbar {
         final java.lang.ref.WeakReference<dnF> box;
         final java.lang.ref.WeakReference<bitwig.obf.bft> position;
         final com.bitwig.ramona.core.lBQ playing, recording;
+        /** The audio engine's connection state (NOT_CONNECTED, CONNECTING, CONNECTED), or null. */
+        final com.bitwig.ramona.core.sQv engine;
         bitwig.obf.foz listener;
         volatile boolean queued;
 
-        Live(dnF box, bitwig.obf.bft position, bitwig.obf.QSF transport) {
+        Live(dnF box, bitwig.obf.bft position, bitwig.obf.QSF transport, com.bitwig.ramona.core.sQv engine) {
+            this.engine = engine;
             this.box = new java.lang.ref.WeakReference<>(box);
             this.position = new java.lang.ref.WeakReference<>(position);
             this.playing = transport != null ? transport.luv() : null;
             this.recording = transport != null ? transport.iW2() : null;
+        }
+
+        /** 0 engine off, 1 connecting, 2 connected; -1 unknown. */
+        int engineState() {
+            try {
+                Object v = engine != null ? engine.getValue() : null;
+                if (v instanceof Enum<?> e) {
+                    String n = e.name();
+                    return n.equals("CONNECTED") ? 2 : n.equals("CONNECTING") ? 1 : n.equals("NOT_CONNECTED") ? 0 : -1;
+                }
+            } catch (Throwable t) { /* unknown */ }
+            return -1;
         }
 
         /** 0 stopped, 1 playing, 2 recording while playing. */
@@ -1562,11 +1632,14 @@ public final class SlimToolbar {
     /** The transport and position field of the display being built (aCf.cfM(pHd, QSF, dOu) runs inside it). */
     private static bitwig.obf.QSF buildingTransport;
     private static bitwig.obf.bft buildingPosition;
+    private static com.bitwig.ramona.core.sQv buildingEngine;
 
     @Hook(id = "position-transport", target = aCf.class,
             method = "cfM(Lcom/bitwig/flt/document/core/iface/pHd;LQSF;LdOu;)Ldve;", at = At.ENTRY)
-    public static void positionTransport(@Arg(1) bitwig.obf.QSF transport) {
+    public static void positionTransport(@Arg(0) com.bitwig.flt.document.core.iface.pHd document,
+                                         @Arg(1) bitwig.obf.QSF transport) {
         buildingTransport = transport;
+        try { buildingEngine = document.FFu(); } catch (Throwable t) { buildingEngine = null; }
     }
 
     @Hook(id = "position-field", target = aCf.class,
@@ -1604,7 +1677,8 @@ public final class SlimToolbar {
     public static dnF displayBox(dve row, int a, int b, int c, int d) {
         dnF box = dnF.cfM(row, a, b, c, d);
         try {
-            Live live = new Live(box, buildingPosition, buildingTransport);
+            Live live = new Live(box, buildingPosition, buildingTransport, buildingEngine);
+            buildingEngine = null;
             buildingPosition = null;
             buildingTransport = null;
             BOXES.put(box, live);
@@ -1617,10 +1691,11 @@ public final class SlimToolbar {
     }
 
     private static void follow(Live live) {
-        if (live.playing == null) return;
+        if (live.playing == null && live.engine == null) return;
         live.listener = event -> queue(live);
-        live.playing.addListener(live.listener);
+        if (live.playing != null) live.playing.addListener(live.listener);
         if (live.recording != null) live.recording.addListener(live.listener);
+        if (live.engine != null) live.engine.addListener(live.listener);
         queue(live);
     }
 
@@ -1638,6 +1713,7 @@ public final class SlimToolbar {
         if (box == null) { // the toolbar is gone: stop listening
             if (live.playing != null) live.playing.removeListener(live.listener);
             if (live.recording != null) live.recording.removeListener(live.listener);
+            if (live.engine != null) live.engine.removeListener(live.listener);
             return;
         }
         try {
@@ -1774,9 +1850,40 @@ public final class SlimToolbar {
             g.cfM(in, in, w - 2 * in, h - 2 * in, Math.max(0.0, r),
                     EnumSet.allOf(com.bitwig.base.geom.hgq.class), OUTLINE_WIDTH);
             g.ucQ();
+            engineDot(live, g, h);
         } catch (Throwable t) {
             error("painting the display outline", t);
         }
+    }
+
+    // ---- the audio engine's indicator ----
+    // A small lamp at the display box's left edge, centred vertically: green with a soft halo while the engine runs,
+    // amber while it connects, red when it is off (the "Activate audio engine" button also shows then).
+
+    private static final double DOT_R = 2.0, DOT_X = 3.5;
+    private static final iok DOT_ON = new iok(0.31f, 0.78f, 0.42f, 0.95f);
+    private static final iok DOT_WAIT = new iok(0.93f, 0.66f, 0.22f, 0.95f);
+    private static final iok DOT_OFF = new iok(0.86f, 0.30f, 0.27f, 0.95f);
+
+    private static void engineDot(Live live, com.bitwig.graphics.SYo g, double h) {
+        if (true) return; // removed: the lamp is no longer painted
+        int state = live.engineState();
+        if (state < 0) return;
+        iok c = state == 2 ? DOT_ON : state == 1 ? DOT_WAIT : DOT_OFF;
+        double cy = h / 2.0;
+        @SuppressWarnings({"rawtypes", "unchecked"})
+        EnumSet all = EnumSet.allOf((Class) com.bitwig.base.geom.hgq.class);
+        if (state == 2) { // halo
+            g.qoU();
+            g.Hnt(c.cfM(0.2f));
+            g.MRY(DOT_X - DOT_R - 1.5, cy - DOT_R - 1.5, 2 * (DOT_R + 1.5), 2 * (DOT_R + 1.5), DOT_R + 1.5, all);
+            g.ucQ();
+        }
+        g.qoU();
+        g.Hnt(c);
+        g.MRY(DOT_X - DOT_R, cy - DOT_R, 2 * DOT_R, 2 * DOT_R, DOT_R, all);
+        g.ucQ();
+        once("audio engine lamp on the display box");
     }
 
     private static final int DISPLAY_V_MARGIN = 3;
@@ -1843,6 +1950,36 @@ public final class SlimToolbar {
     /** Buttons already found in or out of a toolbar. */
     private static final Map<dve, Boolean> IN_TOOLBAR = new WeakHashMap<>();
 
+    // ---- the display's context menu (Display, Audio Engine) ----
+    // aCf.cfM(dKW, x, y, eoV) adds those items only if (x, y), in the toolbar's coordinates, falls in the display's
+    // bounds (dve.NGT()), which are relative to the display's parent. Bitwig puts the display straight into the
+    // toolbar's row; here it sits in a three-slot row (see addDisplay), so its bounds are given in that row's
+    // coordinates: its parents' offsets up to the row are added.
+
+    @Hook(id = "display-menu-bounds", target = aCf.class, method = "cfM(LdKW;DDLeoV;)V", at = At.REPLACE_CALL,
+            callOwner = dve.class, call = "NGT()Lcom/bitwig/base/geom/DlD;", occurrence = 1)
+    public static com.bitwig.base.geom.DlD displayMenuBounds(dve display) {
+        com.bitwig.base.geom.DlD b = display.NGT();
+        try {
+            double dx = 0, dy = 0;
+            dve v = display.RbC();
+            boolean found = false; // up to and including the three-slot row, whose parent is the toolbar's row
+            for (int depth = 0; v != null && depth < 40; depth++, v = v.RbC()) {
+                com.bitwig.base.geom.DlD p = v.NGT();
+                dx += p.eLY();
+                dy += p.fJR();
+                if (v instanceof dYc three && CENTRED.contains(three)) { found = true; break; }
+            }
+            if (!found) return b;
+            once("display's context menu in the toolbar row's coordinates");
+            return new com.bitwig.base.geom.DlD((long) Math.round(b.eLY() + dx), (long) Math.round(b.fJR() + dy),
+                    (long) Math.round(b.wGc()), (long) Math.round(b.E3()));
+        } catch (Throwable t) {
+            error("the display's context menu", t);
+            return b;
+        }
+    }
+
     @Hook(id = "toolbar-root", target = aCf.class, method = "MRY(LaBW;LaCp;Z)V", at = At.ENTRY)
     public static void toolbarRoot(@This aCf toolbar) {
         TOOLBAR_ROOTS.add(toolbar);
@@ -1877,11 +2014,67 @@ public final class SlimToolbar {
     private static void frame(eeM frame, com.bitwig.graphics.SYo g, dve w, double x, double y, double fw, double fh,
                               EnumSet corners) {
         try {
-            if (w != null && inToolbar(w)) { once("button boxes left out"); return; }
+            if (w != null && inToolbar(w)) {
+                if (textButton(w) && SlimToolbarSettings.shown("show-button-boxes")) {
+                    textButtonBox(g, w, x, y, fw, fh);
+                } else {
+                    once("button boxes left out");
+                }
+                return;
+            }
         } catch (Throwable t) {
             error("checking a button", t);
         }
         frame.cfM(g, w, x, y, fw, fh, corners);
+    }
+
+    // ---- boxes for the text buttons ----
+    // The menus (File, Add, Play, Edit) and the engine button show a word, not an icon: they get a quiet box of
+    // their own, the display box's fill with its lighter outline, a smaller radius. Hover and "on" are drawn by
+    // the button after its frame, as before.
+
+    private static final double BUTTON_RADIUS = 5.0;
+    private static final Map<dve, Boolean> TEXT_BUTTONS = new WeakHashMap<>();
+
+    /** Whether a toolbar button shows a text label (a non-empty text widget inside it) and not an icon. */
+    private static boolean textButton(dve w) {
+        try {
+            for (Object d : w.E3(bitwig.obf.dut.class)) {
+                if (d instanceof bitwig.obf.duu t) {
+                    String text = t.JhA();
+                    if (text != null && !text.isBlank()) return true;
+                }
+            }
+        } catch (Throwable t) { error("looking for a button's text", t); }
+        return false;
+    }
+
+    /** Text buttons: a button outline with no fill (a light 1-unit border, rounded). */
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private static void textButtonBox(com.bitwig.graphics.SYo g, dve w, double x, double y, double fw, double fh) {
+        if (fw <= 4 || fh <= 4) return;
+        double r = Math.min(4.0, fh / 2.0), in = 0.5 * OUTLINE_WIDTH;
+        EnumSet all = EnumSet.allOf((Class) com.bitwig.base.geom.hgq.class);
+        // the "Activate audio engine" button (the toolbar's one text push button; the menus are toggles) stands out:
+        // a faint fill and an outline in the theme's accent colour
+        if (w instanceof dAa && !(w instanceof dAd)) {
+            iok accent;
+            try { accent = w.PEn().cfM("Accent (default)").cfM(w); } catch (Throwable t) { accent = new iok(1.0f, 0.53f, 0.07f, 1f); }
+            g.qoU();
+            g.Hnt(accent.cfM(0.14f));
+            g.MRY(x, y, fw, fh, r, all);
+            g.ucQ();
+            g.qoU();
+            g.Hnt(accent.cfM(0.85f));
+            g.cfM(x + in, y + in, fw - 2 * in, fh - 2 * in, Math.max(0.0, r - in), all, OUTLINE_WIDTH);
+            g.ucQ();
+            return;
+        }
+        g.qoU();
+        g.Hnt(new iok(1f, 1f, 1f, 0.20f));
+        g.cfM(x + in, y + in, fw - 2 * in, fh - 2 * in, Math.max(0.0, r - in), all, OUTLINE_WIDTH);
+        g.ucQ();
+        once("text buttons outlined");
     }
 
     // ---- margins ----

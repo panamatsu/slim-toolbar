@@ -26,6 +26,10 @@ public final class SlimToolbarSettings implements PreferenceProvider {
 
     static {
         add("show-logo", "Bitwig logo", true);
+        add("show-button-boxes", "Boxes around the text buttons", true);
+        add("show-file", "File menu", true);
+        add("show-add", "Add menu", true);
+        add("show-play", "Play menu", true);
         add("show-window-buttons", "Window buttons", false);
         add("show-recorder", "Master recorder", false);
         add("show-meters", "Display: CPU and level meters", true);
