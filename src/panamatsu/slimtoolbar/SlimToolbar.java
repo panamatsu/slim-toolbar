@@ -655,18 +655,80 @@ public final class SlimToolbar {
         return out;
     }
 
-    /** The lowest the header may be: its toolbar row's minimum height plus the toolbar's own margins (1 + 1). */
+    /**
+     * The lowest the header may be: its toolbar row's minimum height plus the toolbar's own margins (1 + 1).
+     * Every layout of the header passes here, so the toolbar's margins, the display box's sides and the display's
+     * separators are set here too: that reaches toolbars and boxes already built.
+     */
     private static long toolbarMinHeight(dYc header) {
         long most = 0;
         try {
             com.bitwig.base.geom.IBe v = com.bitwig.base.geom.IBe.cfM.Hnt();
             for (dYc row : new java.util.ArrayList<>(PADS.keySet())) {
-                if (row != null && attached(row, header)) most = Math.max(most, row.TtY(v) + 2L * MAX_V_MARGIN);
+                if (row == null || !attached(row, header)) continue;
+                trimToolbarMargins(row, header);
+                most = Math.max(most, row.TtY(v) + 2L * MAX_V_MARGIN);
             }
+            widenDisplayBoxes(header);
+            fitSeparators(displayRow(header));
         } catch (Throwable t) {
             error("the toolbar's lowest height", t);
         }
         return most;
+    }
+
+    /**
+     * The margin widgets between a toolbar row and its header keep at most MAX_V_MARGIN above and below. Bitwig's
+     * toolbar margins are 1 above and 5 below, which left the toolbar 2 units high. Not trimmed where they are made
+     * (a REPLACE_CALL in aCf.MRY): that call is panel-management-framework's transport-row-padding's too.
+     */
+    private static void trimToolbarMargins(dYc row, dYc header) {
+        for (dve x = row.RbC(); x != null && x != header; x = x.RbC()) {
+            if (!(x instanceof dnF m)) continue;
+            if (m.NGa() > MAX_V_MARGIN) m.dEI(MAX_V_MARGIN); // top
+            if (m.bnN() > MAX_V_MARGIN) { m.OzW(MAX_V_MARGIN); once("toolbar's bottom margin trimmed"); } // bottom
+        }
+    }
+
+    /** The display box's room at its left and right (Bitwig: 5, in dnF.cfM(dve, 5, 5, -1, -1)). */
+    private static final int BOX_SIDE = 8;
+
+    private static void widenDisplayBoxes(dYc header) {
+        for (dnF box : new java.util.ArrayList<>(BOXES.keySet())) {
+            if (box == null || !attached(box, header)) continue;
+            if (box.Wbp() != BOX_SIDE) box.iCS(BOX_SIDE); // left
+            if (box.ESa() != BOX_SIDE) { box.ERO(BOX_SIDE); once("display box's sides widened"); } // right
+        }
+    }
+
+    /**
+     * The display row's separators follow what they stand between: one is shown only with a part shown before it
+     * and after it, and no other separator shown since the last part. Hidden parts (by a setting, by Bitwig or by
+     * the narrow-window fit) otherwise left a separator at an end of the box, or two together. Overrides Bitwig's
+     * own choice for them.
+     */
+    private static void fitSeparators(dWb main) {
+        if (main == null) return;
+        java.util.List<?> kids = new java.util.ArrayList<>(main.jm_());
+        boolean partBefore = false, sepSince = false;
+        for (int i = 0; i < kids.size(); i++) {
+            if (!(kids.get(i) instanceof dve d)) continue;
+            if (!(d instanceof dWh sep)) {
+                if (d.uev()) { partBefore = true; sepSince = false; }
+                continue;
+            }
+            boolean partAfter = false;
+            for (int j = i + 1; j < kids.size() && !partAfter; j++) {
+                if (kids.get(j) instanceof dve n && !(n instanceof dWh) && n.uev()) partAfter = true;
+            }
+            boolean show = partBefore && partAfter && !sepSince;
+            if (show) sepSince = true;
+            if (sep.uev() != show) {
+                sep.Dah(show);
+                main.jbi();
+                if (!show) once("a separator at an end of the display hidden");
+            }
+        }
     }
 
     /**
@@ -878,7 +940,7 @@ public final class SlimToolbar {
         }
         java.util.List<dve> time = new java.util.ArrayList<>();
         for (dWb r : POSITION_ROWS) {
-            if (attached(r, main) && r.Wby() >= 2 && r.n_(r.Wby() - 1) instanceof dve t) time.add(t);
+            if (attached(r, main) && r.Wby() >= 4 && r.n_(3) instanceof dve t) time.add(t); // the time: the row's 4th child
         }
         units.add(time);
         java.util.List<dve> edit = new java.util.ArrayList<>();
@@ -1187,7 +1249,10 @@ public final class SlimToolbar {
             method = "cfM(Lcom/bitwig/flt/document/core/iface/pHd;LQSF;LdOu;)Ldve;", at = At.REPLACE_CALL,
             callOwner = dWb.class, call = "UNj(I)LdWb;", occurrence = 1)
     public static dWb playPositionRow(int spacing) {
-        return row(spacing, "play position and time on one line");
+        // the one the display shows: its time is the one the "time beside the position" setting hides
+        dWb r = row(spacing, "play position and time on one line");
+        POSITION_ROWS.add(r);
+        return r;
     }
 
     /** The meters: the DSP and the in / out meters, one over the other. */
@@ -1372,7 +1437,10 @@ public final class SlimToolbar {
         java.util.List<?> kids = main.jm_();
         for (int k = 0; k < DISPLAY_PARTS.length; k++) {
             int i = DISPLAY_PARTS[k];
-            boolean on = SlimToolbarSettings.shown(DISPLAY_IDS[k]);
+            // the position's cell holds the position and the time, each with its own setting: shown with either
+            boolean on = DISPLAY_IDS[k].equals("show-position")
+                    ? SlimToolbarSettings.shown("show-position") || SlimToolbarSettings.shown("show-time")
+                    : SlimToolbarSettings.shown(DISPLAY_IDS[k]);
             if (i < kids.size() && kids.get(i) instanceof dve part) {
                 // a part the narrow-window fit hid stays hidden; a part this setting hid comes back only here
                 if (!on && part.uev()) part.Dah(false);
@@ -1381,12 +1449,19 @@ public final class SlimToolbar {
                 if (sepAt < kids.size() && kids.get(sepAt) instanceof dWh sep && sep.uev() != part.uev() && (mayShow || !part.uev())) sep.Dah(part.uev());
             }
         }
-        // the time beside the position (the last child of the position row)
+        // the time beside the position: the position row is [a 3-unit pad, the position, a spacer, the time,
+        // (in one of them, a part Bitwig hides), a 4-unit pad], so the time is its 4th child (index 3), not its last
         boolean time = SlimToolbarSettings.shown("show-time");
+        boolean position = SlimToolbarSettings.shown("show-position");
         for (dWb r : POSITION_ROWS) {
-            if (!attached(r, main) || r.Wby() < 2 || !(r.n_(r.Wby() - 1) instanceof dve t)) continue;
+            if (!attached(r, main) || r.Wby() < 4 || !(r.n_(3) instanceof dve t)) continue; // the time (see above)
             if (!time && t.uev()) t.Dah(false);
             else if (mayShow && time && !t.uev() && !fitHidden(t)) t.Dah(true);
+            // the position itself (the row's 2nd child)
+            if (r.n_(1) instanceof dve pos) {
+                if (!position && pos.uev()) pos.Dah(false);
+                else if (mayShow && position && !pos.uev()) pos.Dah(true);
+            }
         }
         boolean labels = SlimToolbarSettings.shown("show-labels");
         for (dve l : LABELS) {
@@ -2422,12 +2497,6 @@ public final class SlimToolbar {
             callOwner = dnF.class, call = "cfM(Ldve;IIII)LdnF;", occurrence = 2)
     public static dnF marginsRight(dve widget, int a, int b, int c, int d) {
         return margins(widget, a, b + RIGHT_EXTRA, c, d); // the last button was cut at the window's edge
-    }
-
-    @Hook(id = "margins-toolbar", target = aCf.class, method = "MRY(LaBW;LaCp;Z)V", at = At.REPLACE_CALL,
-            callOwner = dnF.class, call = "cfM(Ldve;IIII)LdnF;", occurrence = 3)
-    public static dnF marginsToolbar(dve widget, int a, int b, int c, int d) {
-        return margins(widget, a, b, c, d);
     }
 
     /** The last two margins are the vertical ones (Bitwig passes left, right, top, bottom). */

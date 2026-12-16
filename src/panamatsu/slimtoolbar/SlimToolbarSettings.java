@@ -34,8 +34,8 @@ public final class SlimToolbarSettings implements PreferenceProvider {
         add("show-transport-extra", "Transport: Fill button", true);
         add("show-meters", "Display: CPU and level meters", true);
         add("show-tempo", "Display: tempo and time signature", true);
-        add("show-position", "Display: position and time", true);
-        add("show-time", "Display: time beside the position", true);
+        add("show-position", "Display: position", true);
+        add("show-time", "Display: time", true);
         add("show-punch", "Display: punch buttons", true);
         add("show-loop", "Display: automation buttons", true);
         add("show-key", "Display: key and scale", true);
