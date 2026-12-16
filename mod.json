@@ -4,7 +4,7 @@
     "id": "slim-toolbar",
     "name": "Toolbar: Slim",
     "area": "Interface",
-    "version": "0.6.2",
+    "version": "0.6.3",
     "author": "panamatsu",
     "description": "A one-row window toolbar: it moves into the window's header row next to the tabs, with smaller buttons, the transport buttons beside a one-line transport display, the Add menu next to File, and settings for what it shows",
     "homepage": "https://github.com/panamatsu/slim-toolbar",

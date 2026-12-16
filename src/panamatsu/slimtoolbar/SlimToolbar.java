@@ -5,6 +5,7 @@ import bitwig.obf.aCf; // the window toolbar
 import bitwig.obf.aCp; // a project window
 import bitwig.obf.aBW; // a project window's content panel
 import bitwig.obf.dWr; // a holder that rebuilds its widget when a value changes
+import bitwig.obf.dWs; // the base of dWr (its disposal, iy_())
 import bitwig.obf.dwh; // a window with a header (tabs, logo, window buttons)
 import bitwig.obf.aql; // the key (root note and scale) field in the transport display
 import bitwig.obf.dWa; // a widget's stretch weight in a row
@@ -1554,6 +1555,7 @@ public final class SlimToolbar {
             if (w == null) return real;
             realHolder = real;
             standIn = dWr.LzO();
+            REAL_OF.put(standIn, real);
             dWr before = HOLDERS.put(p, real);
             dWb slot = SLOTS.get(w);
             if (slot != null) {
@@ -1634,6 +1636,34 @@ public final class SlimToolbar {
             dWa.cfM(holder, 1.0f);
         } catch (Throwable t) {
             error("stretching the toolbar", t);
+        }
+    }
+
+    /**
+     * Each stand-in (the holder the panel keeps) and the real holder it stands for. The panel only holds the
+     * stand-in, so Bitwig's disposal of a closed panel never reached the real holder: left alive, it rebuilt the
+     * closed tab's toolbar when the window crossed the narrow/wide limit, and that build reads the tab's project,
+     * gone by then (Bitwig crashed: maximizing while resuming a project, which closes the stand-in "New 1" tab).
+     */
+    private static final Map<dWr, dWr> REAL_OF = new WeakHashMap<>();
+
+    /**
+     * Bitwig disposes a stand-in (dWs.iy_(), Bitwig's dVT.iz_()) with the rest of its panel, while the project is
+     * still there: the real holder leaves the header and is disposed with it, as it would be in the panel.
+     * Disposing it later, once the tab has closed, fails: the toolbar needs its project to let go of it.
+     */
+    @Hook(id = "toolbar-holder-dispose", target = dWs.class, method = "iy_()V", at = At.ENTRY)
+    public static void holderDispose(@This dWs w) {
+        if (REAL_OF.isEmpty() || !(w instanceof dWr standIn)) return;
+        dWr real = REAL_OF.remove(standIn);
+        if (real == null) return;
+        try {
+            HOLDERS.values().remove(real);
+            if (real.RbC() instanceof dWb slot) slot.MJ(real);
+            real.iy_();
+            once("closed panel: its toolbar left the header and was disposed");
+        } catch (Throwable t) {
+            error("disposing a closed panel's toolbar", t);
         }
     }
 
