@@ -8,7 +8,9 @@ A slimmer Bitwig header: the toolbar and the transport share a single, lower row
 
 - **One row.** The toolbar sits in the window's header row, with the transport display centred in the window.
 - **Adjustable height.** A slider makes the row a little lower or a little taller.
+- **Tall text buttons.** An option gives the text buttons (File, Add, Play, Edit, the audio engine button) the display box's height.
 - **Show or hide.** Switch on or off the File, Add and Play menu buttons, the text buttons' outline, the window buttons, the Fill button and the master recorder.
+- **Window menu kept.** A right-click on the toolbar's free space gives Bitwig's window menu (GUI scaling, midtones, black level, display profile), as the header did.
 - **Play and record outline.** The transport display's box gets a coloured outline, quickly faded in and out, while playing or recording. It can be turned off.
 
 Settings > Mods > Toolbar: Slim, applied at once.

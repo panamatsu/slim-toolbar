@@ -26,6 +26,7 @@ public final class SlimToolbarSettings implements PreferenceProvider {
 
     static {
         add("show-button-boxes", "Boxes around the text buttons", true);
+        add("text-buttons-box-height", "Text buttons as tall as the display box", false);
         add("show-file", "File menu", true);
         add("show-add", "Add menu", true);
         add("show-play", "Play menu", true);
@@ -68,6 +69,7 @@ public final class SlimToolbarSettings implements PreferenceProvider {
     static boolean showLogo() { return true; }
     static boolean showTransportExtra() { return shown("show-transport-extra"); }
     static boolean showTransportOutline() { return shown("show-transport-outline"); }
+    static boolean textButtonsBoxHeight() { return shown("text-buttons-box-height"); }
 
     /** A quick button of the Edit menu, by its icon ("undo.svg"): shown unless its setting is off; others always. */
     static boolean showQuick(String icon) {

@@ -210,7 +210,20 @@ public final class SlimToolbar {
         if (menu == null) { group.HL(menu); return; }
         playMenu = menu;
         menuButton(menu, "show-play");
+        playMenuWidth(menu);
         once("play menu held for the left row");
+    }
+
+    /**
+     * The Play menu is made with the transport's button width (aCf.BNq(), Slim's slim width for icons), so its box
+     * came as narrow as its word: its button gets Bitwig's toolbar width (w3.TMF), the one File and Add keep.
+     */
+    private static void playMenuWidth(dve menu) {
+        try {
+            java.util.List<?> kids = menu instanceof bitwig.obf.dvW c ? c.jm_() : menu.vJT();
+            if (kids != null) for (Object k : kids) if (k instanceof dAd b) b.a_(bitwig.obf.w3.TMF);
+            once("play menu as wide as File and Add");
+        } catch (Throwable t) { error("the play menu's width", t); }
     }
 
     /** Puts the held Play menu at the end of a row, if there is one held. */
@@ -355,7 +368,7 @@ public final class SlimToolbar {
         if (d instanceof bitwig.obf.dLh menu) {
             if (SLIM_MENUS.add(menu)) {
                 try {
-                    menu.MRY(BUTTON);
+                    menu.MRY(textButtonHeight());
                     // centred in the row, it and its holders: at Bitwig's height they filled it, so they sat at the top
                     menu.E3(0.5f);
                     dve up = menu.RbC();
@@ -769,7 +782,7 @@ public final class SlimToolbar {
     /** Lines of the menu (Clip) and its pinned edit buttons already given {@link #PINNED_GAP}. */
     private static final Set<dve> SPACED_LINES = Collections.newSetFromMap(new WeakHashMap<>());
     /** Room between the menu (Clip) and its pinned edit buttons: Bitwig's own left them 7 pixels apart. */
-    private static final int PINNED_GAP = 7;
+    private static final int PINNED_GAP = 12;
     /** Transport buttons already given the slim width. */
     private static final Set<dve> EVEN_BUTTONS = Collections.newSetFromMap(new WeakHashMap<>());
 
@@ -861,10 +874,12 @@ public final class SlimToolbar {
                 if (q == null || !attached(q, header)) continue;
                 long pref = q.fJR(hz);
                 if (q.TtY(hz) < pref) { q.a_(new JY2(pref)); q.Liq(); once("pinned edit buttons kept at their width"); }
-                dve strip = q.RbC() != null ? q.RbC().RbC() : null; // button < its holder < the strip
+                dve strip = q.RbC(); // button < (a holder <) the strip: up to the first strip, however deep
+                for (int depth = 0; strip != null && !(strip instanceof dWo) && depth < 4; depth++) strip = strip.RbC();
                 if (strip instanceof dWo && strip.RbC() instanceof dWb line && SPACED_LINES.add(line)) {
                     line.TMF(PINNED_GAP);
                     line.Liq();
+                    once("room between the menu and its pinned edit buttons");
                 }
             }
         } catch (Throwable t) { error("spacing the pinned edit buttons", t); }
@@ -1524,6 +1539,7 @@ public final class SlimToolbar {
         for (dYc row : new java.util.ArrayList<>(HEADER_ROWS)) try { row.jbi(); } catch (Throwable t) { error("the toolbar's height", t); }
         try { bml.preferences.Preferences.refreshBitwig(); } catch (Throwable t) { error("relaying out for the height", t); }
         applyVisibility();
+        applyTextButtonHeight();
         for (dYc row : new java.util.ArrayList<>(HEADER_ROWS)) {
             try { applyDisplay(displayRow(row), true); row.jbi(); } catch (Throwable t) { error("the display's parts", t); }
         }
@@ -1646,6 +1662,41 @@ public final class SlimToolbar {
             realHolder = null;
             standIn = null;
             return real;
+        }
+    }
+
+    // ---- the window menu (GUI scaling, midtones, black level, display profile) over the toolbar ----
+    // Bitwig gives that menu to the free space of the window's title bar (dwh, with the Bitwig logo and the window
+    // buttons): dwh.cfM(dKW). With Slim the toolbar fills that strip, so a right-click on the toolbar's background
+    // (no button, no menu of its own) gets the title bar's menu.
+
+    @Hook(id = "toolbar-title-menu", target = dve.class, method = "ucQ(DDLeoV;)LdKW;", at = At.REPLACE_CALL,
+            callOwner = dve.class, call = "cfM(LdKW;DDLeoV;)V", occurrence = 1)
+    public static void toolbarTitleMenu(dve w, bitwig.obf.dKW menu, double x, double y, bitwig.obf.eoV event) {
+        w.cfM(menu, x, y, event);
+        try {
+            if (menu.FFu() > 0 || w instanceof dAa) return;
+            if (!(w instanceof aCf || inToolbar(w))) return;
+            bitwig.obf.dwh bar = null;
+            boolean ancestor = false;
+            for (dve a = w; a != null && bar == null; a = a.RbC()) if (a instanceof bitwig.obf.dwh t) { bar = t; ancestor = true; }
+            if (bar == null) { // not an ancestor: the one shown in the window
+                dve top = w;
+                while (top.RbC() != null) top = top.RbC();
+                java.util.ArrayDeque<dve> todo = new java.util.ArrayDeque<>();
+                todo.push(top);
+                for (int seen = 0; !todo.isEmpty() && bar == null && seen < 20000; seen++) {
+                    dve d = todo.pop();
+                    if (d instanceof bitwig.obf.dwh t && d.uev()) bar = t;
+                    else if (d instanceof bitwig.obf.dvW c) for (Object o : c.jm_()) if (o instanceof dve k) todo.push(k);
+                }
+            }
+            if (bar == null) { once("no title bar found for the toolbar's menu"); return; }
+            bar.cfM(menu);
+            once("title bar's menu on the toolbar's background (" + (ancestor ? "ancestor" : "found in the window")
+                    + ", " + menu.FFu() + " items)");
+        } catch (Throwable t) {
+            error("adding the title bar's menu to the toolbar", t);
         }
     }
 
@@ -1902,23 +1953,31 @@ public final class SlimToolbar {
 
     private static final int TRANSPORT_SPACING = 3;
 
+    // Hooked where the stack adds the row, not where the row is made: Capture MIDI (Superpowers) replaces that
+    // call (dWb.cfM(I[Ldve;)) to append its button, and Patchbay can't chain two bridges on it.
     @Hook(id = "transport-centred", target = aCf.class, method = "cfM(LaBF;Lcom/bitwig/ramona/core/lBQ;)Ldve;",
-            at = At.REPLACE_CALL, callOwner = dWb.class, call = "cfM(I[Ldve;)LdWb;", occurrence = 1)
-    public static dWb transportCentred(int spacing, dve[] widgets) {
-        dWb row = dWb.cfM(TRANSPORT_SPACING, widgets); // Bitwig: 8
-        TRANSPORT_ROWS.add(row);
-        try { row.E3(0.5f); once("transport buttons centred vertically"); } catch (Throwable t) { error("centring the transport", t); }
-        return row;
+            at = At.REPLACE_CALL, callOwner = bitwig.obf.dWe.class, call = "HL(Ldve;)V", occurrence = 2)
+    public static void transportCentred(bitwig.obf.dWe stack, dve widget) {
+        if (widget instanceof dWb row) {
+            TRANSPORT_ROWS.add(row);
+            try {
+                row.TMF(TRANSPORT_SPACING); // Bitwig: 8
+                row.E3(0.5f);
+                once("transport buttons centred vertically");
+            } catch (Throwable t) { error("centring the transport", t); }
+        }
+        stack.HL(widget);
     }
 
-    // ---- the "Activate audio engine" button: as high as the other toolbar buttons ----
+    // ---- the "Activate audio engine" button: as high as the other text buttons ----
     // aCf.cfM(aBF, lBQ) gives it a height of its own (kn.cfM()) with dAa.MRY(svm), its 2nd dAa.MRY there.
 
     @Hook(id = "engine-button-height", target = aCf.class, method = "cfM(LaBF;Lcom/bitwig/ramona/core/lBQ;)Ldve;",
             at = At.REPLACE_CALL, callOwner = dAa.class, call = "MRY(Lsvm;)V", occurrence = 2)
     public static void engineButtonHeight(dAa button, svm height) {
         try {
-            button.MRY(aCf.ERO());
+            synchronized (ENGINE_BUTTONS) { ENGINE_BUTTONS.add(button); }
+            button.MRY(textButtonHeight());
             once("engine button as high as the others");
         } catch (Throwable t) {
             error("the engine button's height", t);
@@ -2205,6 +2264,7 @@ public final class SlimToolbar {
         try {
             double w = box.Sxo(), h = box.yiX();
             if (w <= 2 * BOX_RADIUS || h <= 2) return;
+            noteBoxHeight(Math.round(h));
             iok fill = box.PEn().Ai().cfM(box);
             iok outline = fill.cfM(iok.MRY, OUTLINE_LIGHTEN);
             int state = SlimToolbarSettings.showTransportOutline() ? live.state() : 0; // the setting off: always the idle outline
@@ -2437,9 +2497,49 @@ public final class SlimToolbar {
     }
 
     // ---- boxes for the text buttons ----
-    // The menus (File, Add, Play, Edit) and the engine button show a word, not an icon: they get a quiet box of
-    // their own, the display box's fill with its lighter outline, a smaller radius. Hover and "on" are drawn by
-    // the button after its frame, as before.
+    // The menus (File, Add, Play, Edit) and the engine button show a word, not an icon: they get a hairline
+    // outline with nearly square corners and no fill. Hover and "on" are drawn by the button after its frame.
+
+    // ---- text buttons as tall as the display box (Settings: "Text buttons as tall as the display box") ----
+    // The box's height is taken from its last paint (it follows the Toolbar height setting); when it changes, the
+    // menus and the engine button get it and the header is laid out again, after the paint.
+
+    private static final Set<dAa> ENGINE_BUTTONS = Collections.newSetFromMap(new WeakHashMap<>());
+    /** The display box's height at its last paint; 0 before the first. */
+    private static volatile long boxHeight;
+    private static volatile boolean textHeightQueued;
+
+    /** The text buttons' height: the display box's with the setting on (once it was painted), else the slim one. */
+    private static Sxr textButtonHeight() {
+        long h = boxHeight;
+        return SlimToolbarSettings.textButtonsBoxHeight() && h > BUTTON_HEIGHT ? new Sxr(h) : BUTTON;
+    }
+
+    private static void noteBoxHeight(long h) {
+        if (h == boxHeight) return;
+        boxHeight = h;
+        if (!SlimToolbarSettings.textButtonsBoxHeight() || textHeightQueued) return;
+        textHeightQueued = true;
+        bitwig.obf.dpN.TVZ().runAtEndOfCurrentEvent(() -> {
+            textHeightQueued = false;
+            applyTextButtonHeight();
+        });
+    }
+
+    /** Gives the menus and the engine button the text buttons' height, and lays the header out again. */
+    static void applyTextButtonHeight() {
+        Sxr height = textButtonHeight();
+        java.util.List<dve> buttons = new java.util.ArrayList<>(SLIM_MENUS);
+        synchronized (ENGINE_BUTTONS) { buttons.addAll(ENGINE_BUTTONS); }
+        for (dve b : buttons) {
+            try {
+                if (b instanceof bitwig.obf.dLh m) m.MRY(height); else if (b instanceof dAa a) a.MRY(height);
+                b.Liq();
+            } catch (Throwable t) { error("a text button's height", t); }
+        }
+        for (dYc row : new java.util.ArrayList<>(HEADER_ROWS)) try { row.jbi(); } catch (Throwable t) { error("the text buttons' height", t); }
+        once("text buttons " + (height == BUTTON ? "at the slim height" : "as tall as the display box (" + boxHeight + ")"));
+    }
 
     private static final double BUTTON_RADIUS = 5.0;
     private static final Map<dve, Boolean> TEXT_BUTTONS = new WeakHashMap<>();
@@ -2457,30 +2557,16 @@ public final class SlimToolbar {
         return false;
     }
 
-    /** Text buttons: a button outline with no fill (a light 1-unit border, rounded). */
+    /** Text buttons, the engine button included: a hairline outline with no fill. */
     @SuppressWarnings({"rawtypes", "unchecked"})
     private static void textButtonBox(com.bitwig.graphics.SYo g, dve w, double x, double y, double fw, double fh) {
         if (fw <= 4 || fh <= 4) return;
-        double r = Math.min(4.0, fh / 2.0), in = 0.5 * OUTLINE_WIDTH;
+        double sw = 0.5; // a hairline border
+        double r = Math.min(1.5, fh / 2.0), in = 0.5 * sw; // nearly square corners
         EnumSet all = EnumSet.allOf((Class) com.bitwig.base.geom.hgq.class);
-        // the "Activate audio engine" button (the toolbar's one text push button; the menus are toggles) stands out:
-        // a faint fill and an outline in the theme's accent colour
-        if (w instanceof dAa && !(w instanceof dAd)) {
-            iok accent;
-            try { accent = w.PEn().cfM("Accent (default)").cfM(w); } catch (Throwable t) { accent = new iok(1.0f, 0.53f, 0.07f, 1f); }
-            g.qoU();
-            g.Hnt(accent.cfM(0.14f));
-            g.MRY(x, y, fw, fh, r, all);
-            g.ucQ();
-            g.qoU();
-            g.Hnt(accent.cfM(0.85f));
-            g.cfM(x + in, y + in, fw - 2 * in, fh - 2 * in, Math.max(0.0, r - in), all, OUTLINE_WIDTH);
-            g.ucQ();
-            return;
-        }
         g.qoU();
         g.Hnt(new iok(1f, 1f, 1f, 0.20f));
-        g.cfM(x + in, y + in, fw - 2 * in, fh - 2 * in, Math.max(0.0, r - in), all, OUTLINE_WIDTH);
+        g.cfM(x + in, y + in, fw - 2 * in, fh - 2 * in, Math.max(0.0, r - in), all, sw);
         g.ucQ();
         once("text buttons outlined");
     }
