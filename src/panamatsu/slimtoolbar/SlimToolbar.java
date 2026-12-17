@@ -1460,8 +1460,8 @@ public final class SlimToolbar {
                 // a part the narrow-window fit hid stays hidden; a part this setting hid comes back only here
                 if (!on && part.uev()) part.Dah(false);
                 else if (mayShow && on && !part.uev() && !fitHidden(part)) part.Dah(true);
-                int sepAt = i > 0 ? i - 1 : 1;
-                if (sepAt < kids.size() && kids.get(sepAt) instanceof dWh sep && sep.uev() != part.uev() && (mayShow || !part.uev())) sep.Dah(part.uev());
+                // its separator is left to fitSeparators (shown only between two shown parts): hiding it here too
+                // fought with that, one hiding what the other showed, and the layout never settled
             }
         }
         // the time beside the position: the position row is [a 3-unit pad, the position, a spacer, the time,
