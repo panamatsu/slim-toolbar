@@ -61,6 +61,12 @@ public final class SlimToolbarSettings implements PreferenceProvider {
     /** The Toolbar height setting: steps of 2 units, from -6 (lower) to +3 (taller). */
     static int heightStep() { return height; }
 
+    /** The Style setting: the first is the look the toolbar always had. */
+    private static final String[] STYLES = {"Classic", "Islands"};
+    private static volatile boolean islands = STORE.getInt("style", 0) == 1;
+
+    static boolean islands() { return islands; }
+
     static boolean shown(String id) { return VALUES.getOrDefault(id, true); }
 
     static boolean showRecorder() { return shown("show-recorder"); }
@@ -89,6 +95,14 @@ public final class SlimToolbarSettings implements PreferenceProvider {
     public void declare(final Preferences preferences) {
         final Page mods = preferences.page("mods", "Mods"); // the page every mod shares: this exact ID
         final Section section = preferences.section(mods, "slim-toolbar", "Toolbar: Slim");
+        preferences.dropdown("style", "Style", STYLES)
+                   .in(section)
+                   .value(() -> islands ? 1 : 0, v -> {
+                       if (islands == (v == 1)) return;
+                       islands = v == 1;
+                       STORE.putInt("style", islands ? 1 : 0);
+                       SlimToolbar.applySettings();
+                   });
         preferences.slider("height", "Toolbar height", -6, 3)
                    .in(section)
                    .wholeNumbers()

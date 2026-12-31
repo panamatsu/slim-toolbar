@@ -13,6 +13,10 @@ import bitwig.obf.dWb; // a row or column of widgets
 import bitwig.obf.dWh; // a separator line
 import bitwig.obf.doq; // a window body: the header above, the content below
 import bitwig.obf.dYc; // a row of three slots: left, middle, right
+import bitwig.obf.dXD; // a stack: each child over the one before, all the same size
+import bitwig.obf.dqs; // a layer that places each of its children where it is told
+import bitwig.obf.dLC; // the text box a number field opens to type its value
+import bitwig.obf.duG; // the base of all windows
 import bitwig.obf.dAa; // a push button
 import bitwig.obf.dAd; // a toggle button (also the face of the toolbar's menus)
 import bitwig.obf.eeM; // a button's frame painter
@@ -502,6 +506,8 @@ public final class SlimToolbar {
     /** Children of the display's main row to hide, in order (each with the separator before it). */
     private static final int[] HIDE_ORDER = {12, 10, 8, 6, 0};
     private static final int FIT_SLACK = 8;
+    /** Parts shown and hidden again within this time (nanoseconds) are the same layout going round. */
+    private static final long SAME_LAYOUT = 500_000_000L;
     private static int fitTraces;
 
     /** What is hidden for one header row: each step's widgets and the width they gave back. */
@@ -509,7 +515,14 @@ public final class SlimToolbar {
         final java.util.ArrayDeque<java.util.List<dve>> steps = new java.util.ArrayDeque<>();
         final java.util.ArrayDeque<Long> widths = new java.util.ArrayDeque<>();
         dWb main;
+        /** The last time parts were shown again: when, the window's width and what the header wanted before it. */
+        long shownAt, shownWindow = -1, shownWanted;
+        /** Where showing them again didn't fit: not tried again at this width, unless the header wants less. */
+        long blockedWindow = -1, blockedWanted;
     }
+
+    /** Every display row built, those of hidden project tabs too. */
+    private static final Set<dWb> MAINS = Collections.newSetFromMap(new WeakHashMap<>());
 
     private static final Map<dYc, Fit> FITS = new WeakHashMap<>();
 
@@ -522,7 +535,10 @@ public final class SlimToolbar {
             long sides = (row.Hnt != null ? row.Hnt.fJR(h) : 0L) * 100000L + (row.IwV != null ? row.IwV.fJR(h) : 0L);
             Long before = SET_UP.put(row, sides);
             if (before == null || before != sides) {
-                try { applyVisibility(); applyDisplay(displayRow(row), true); } catch (Throwable t) { error("the first layout's parts", t); }
+                try {
+                    applyVisibility();
+                    applyDisplay(displayRow(row), true);
+                } catch (Throwable t) { error("the first layout's parts", t); }
             }
             markTall(row);
             presetPads(row);
@@ -543,32 +559,45 @@ public final class SlimToolbar {
                 fit.main = displayRow(row);
                 fit.steps.clear();
                 fit.widths.clear();
+                fit.shownWindow = fit.blockedWindow = -1;
             }
             if (fit.main == null) return;
             if (wanted > window) {
+                // parts shown again a moment ago in this same window didn't fit after all: shown and hidden in turns,
+                // the layout would never settle, and Bitwig gives up on it and leaves the window empty
+                if (fit.shownWindow == window && System.nanoTime() - fit.shownAt < SAME_LAYOUT) {
+                    fit.blockedWindow = window;
+                    fit.blockedWanted = fit.shownWanted;
+                    once("fit: parts shown again didn't fit, left hidden at this width");
+                }
+                fit.shownWindow = -1;
                 // hide as many steps as the overflow needs, in this one pass (widths are preferred widths:
                 // a window that opens narrow has nothing laid out yet)
                 long freed = 0;
                 while (freed < wanted - window) {
                     java.util.List<dve> step = nextStep(row, fit);
                     if (step.isEmpty()) break;
-                    long w = 0;
-                    for (dve d : step) { w += d.fJR(com.bitwig.base.geom.IBe.cfM) + 7; d.Dah(false); }
+                    long w = width(step, fit.main);
+                    for (dve d : step) d.Dah(false);
                     fit.steps.push(step);
                     fit.widths.push(w);
                     freed += w;
                 }
                 if (freed > 0) once("narrow window: parts of the display hidden");
-            } else {
+            } else if (window != fit.blockedWindow || wanted < fit.blockedWanted) {
                 // show back what fits, last hidden first
                 long room = window - wanted - FIT_SLACK;
                 while (!fit.steps.isEmpty() && fit.widths.peek() <= room) {
                     room -= fit.widths.pop();
                     for (dve d : fit.steps.pop()) d.Dah(true);
+                    fit.shownAt = System.nanoTime();
+                    fit.shownWindow = window;
+                    fit.shownWanted = wanted;
                     once("wider window: parts of the display shown again");
                 }
             }
             applyDisplay(fit.main, false); // only hides: showing here would undo the fit (an endless layout loop)
+            fitSeparators(fit.main);
         } catch (Throwable t) {
             error("fitting the window", t);
         }
@@ -618,7 +647,7 @@ public final class SlimToolbar {
             if (main == null) return min;
             long hideable = 0;
             java.util.Set<dve> none = java.util.Set.of();
-            for (java.util.List<dve> u : units(row, main)) if (hideable(u, none)) hideable += width(u);
+            for (java.util.List<dve> u : units(row, main)) if (hideable(u, none)) hideable += width(u, main);
             if (hideable <= 0) return min;
             com.bitwig.base.geom.tfK less = min.Hnt(); // a copy (width FzB(), height IwV())
             less.cfM(com.bitwig.base.geom.IBe.cfM, Math.max(0L, min.FzB() - hideable));
@@ -695,9 +724,12 @@ public final class SlimToolbar {
      * toolbar margins are 1 above and 5 below, which left the toolbar 2 units high. Not trimmed where they are made
      * (a REPLACE_CALL in aCf.MRY): that call is panel-management-framework's transport-row-padding's too.
      */
+    private static final Map<dnF, java.lang.ref.WeakReference<dYc>> FRAMES = new WeakHashMap<>();
+
     private static void trimToolbarMargins(dYc row, dYc header) {
         for (dve x = row.RbC(); x != null && x != header; x = x.RbC()) {
             if (!(x instanceof dnF m)) continue;
+            FRAMES.putIfAbsent(m, new java.lang.ref.WeakReference<>(row));
             if (m.NGa() > MAX_V_MARGIN) m.dEI(MAX_V_MARGIN); // top
             if (m.bnN() > MAX_V_MARGIN) { m.OzW(MAX_V_MARGIN); once("toolbar's bottom margin trimmed"); } // bottom
         }
@@ -709,8 +741,9 @@ public final class SlimToolbar {
     private static void widenDisplayBoxes(dYc header) {
         for (dnF box : new java.util.ArrayList<>(BOXES.keySet())) {
             if (box == null || !attached(box, header)) continue;
-            if (box.Wbp() != BOX_SIDE) box.iCS(BOX_SIDE); // left
-            if (box.ESa() != BOX_SIDE) { box.ERO(BOX_SIDE); once("display box's sides widened"); } // right
+            int side = Islands.on() ? Islands.BOX_SIDE : BOX_SIDE;
+            if (box.Wbp() != side) box.iCS(side); // left
+            if (box.ESa() != side) { box.ERO(side); once("display box's sides widened"); } // right
         }
     }
 
@@ -935,22 +968,18 @@ public final class SlimToolbar {
     private static final int TRANSPORT_KEPT = 3;
 
     /**
-     * What can be hidden, in order: the labels; the display's scale, key, punch group, automation group and meters (each
-     * with its separator); the time beside the position; the Edit group; the transport buttons after record.
+     * What can be hidden, in order: the labels; the display's scale, key, punch group, automation group and meters (their
+     * separators follow them, see fitSeparators); the time beside the position; the Edit group; the transport buttons after record.
      */
     private static java.util.List<java.util.List<dve>> units(dve header, dWb main) {
         java.util.List<java.util.List<dve>> units = new java.util.ArrayList<>();
         java.util.List<dve> labels = new java.util.ArrayList<>();
         for (dve l : LABELS) if (attached(l, main)) labels.add(l);
         units.add(labels);
-        java.util.List<?> kids = main.jm_();
+        java.util.List<?> kids = Islands.parts(main);
         for (int i : HIDE_ORDER) {
             java.util.List<dve> u = new java.util.ArrayList<>();
-            if (i < kids.size() && kids.get(i) instanceof dve part) {
-                u.add(part);
-                int sepAt = i > 0 ? i - 1 : 1;
-                if (sepAt < kids.size() && kids.get(sepAt) instanceof dWh sep) u.add(sep);
-            }
+            if (i < kids.size() && kids.get(i) instanceof dve part) u.add(part);
             units.add(u);
         }
         java.util.List<dve> time = new java.util.ArrayList<>();
@@ -971,7 +1000,7 @@ public final class SlimToolbar {
         return units;
     }
 
-    /** A unit that can still be hidden: not empty, and all of it shown (a separator Bitwig hides doesn't count). */
+    /** A unit that can still be hidden: none of it hidden by the fit, and some of it shown. */
     private static boolean hideable(java.util.List<dve> unit, java.util.Set<dve> hidden) {
         boolean any = false;
         for (dve d : unit) {
@@ -981,9 +1010,19 @@ public final class SlimToolbar {
         return any;
     }
 
-    private static long width(java.util.List<dve> unit) {
-        long w = 0;
-        for (dve d : unit) if (d.uev()) w += d.fJR(com.bitwig.base.geom.IBe.cfM) + 7;
+    /**
+     * The width a unit gives back when hidden. A part of the display's row takes one separator with it, whichever is
+     * shown now: counted only when its own was shown, a part looked narrower than it is, by the 14 of Islands'
+     * separators and a gap, and was shown again where it didn't fit.
+     */
+    private static long width(java.util.List<dve> unit, dWb main) {
+        long w = 0, separator = 0;
+        for (Object k : main.jm_()) if (k instanceof dWh s) separator = Math.max(separator, s.iAj());
+        for (dve d : unit) {
+            if (!d.uev()) continue;
+            w += d.fJR(com.bitwig.base.geom.IBe.cfM) + 7;
+            if (d.RbC() == main) w += separator + 7;
+        }
         return w;
     }
 
@@ -1217,6 +1256,7 @@ public final class SlimToolbar {
     public static void separatorLength(com.bitwig.graphics.SYo g, com.bitwig.base.geom.OMB clip) {
         dWh s = paintingSeparator;
         if (s != null) {
+            if (Islands.on()) return; // the gap between two capsules
             try {
                 double h = s.yiX(), len = Math.min(h, SEPARATOR_LENGTH);
                 g.MRY(0.0, Math.floor((h - len) / 2), (double) s.Sxo(), len);
@@ -1305,6 +1345,22 @@ public final class SlimToolbar {
      */
     private static final long DOTS_FROM_RIGHT = 53;
 
+    private static final Set<aql> KEYS = Collections.newSetFromMap(new WeakHashMap<>());
+    /** Islands: each key field's width for the names it shows, in interface units. */
+    private static final Map<aql, Long> KEY_WIDTHS = new WeakHashMap<>();
+    /** Islands: the room between the scale's name and its dots. */
+    private static final long KEY_GAP = 11;
+
+    /** Islands: the key field is as wide as its names and dots (measured as the names are drawn). */
+    private static void fitKey(aql field, double nameEnd) {
+        double unit = field.eLY(100L) / 100.0;
+        long want = (long) Math.ceil(nameEnd / unit) + KEY_GAP + DOTS_FROM_RIGHT;
+        if (Long.valueOf(want).equals(KEY_WIDTHS.put(field, want))) return;
+        bitwig.obf.dpN.TVZ().runAtEndOfCurrentEvent(() -> {
+            try { relayout(field); } catch (Throwable t) { error("the key's width", t); }
+        });
+    }
+
     /** The key field's menu arrow is left out: the field still opens its menu on a click. */
     @Hook(id = "key-no-arrow", target = aql.class, method = "cfM(Lcom/bitwig/graphics/SYo;)V", at = At.REPLACE_CALL,
             callOwner = aql.class, call = "cfM(Lcom/bitwig/graphics/SYo;Liok;)V", occurrence = 1)
@@ -1316,7 +1372,8 @@ public final class SlimToolbar {
             callOwner = aql.class, call = "IwV(JJ)Lcom/bitwig/base/geom/tfK;", occurrence = 1)
     public static com.bitwig.base.geom.tfK keySize(aql field, long w, long h) {
         once("key field on one line");
-        return field.IwV(KEY_W, KEY_H);
+        KEYS.add(field);
+        return field.IwV(Islands.on() ? KEY_WIDTHS.getOrDefault(field, KEY_W) : KEY_W, KEY_H);
     }
 
     /** The key name's baseline (Bitwig: 14 units from the top). */
@@ -1357,6 +1414,12 @@ public final class SlimToolbar {
             } catch (Throwable t) { error("placing the scale name", t); }
         }
         // y as Bitwig gives it: rounded, a partial repaint (under the mouse) put part of the name a pixel higher
+        if (Islands.on() && field != null) {
+            try {
+                fitKey(field, x + g.cfM(text).IwV());
+                colour = colour.cfM(0.66f);
+            } catch (Throwable t) { error("fitting the key", t); }
+        }
         g.cfM(x, y, text, colour); // not rounded: rounded, a repaint under the mouse moved it
     }
 
@@ -1368,6 +1431,7 @@ public final class SlimToolbar {
             at = At.REPLACE_CALL, callOwner = aql.class, call = "Sxo()J", occurrence = 1)
     public static long keyTextRoom(aql field) {
         paintingKey = field;
+        if (Islands.on()) return field.eLY(400L); // the field grows with the name: never shortened
         return field.Sxo() - field.eLY(DOTS_FROM_RIGHT + 3L);
     }
 
@@ -1401,6 +1465,21 @@ public final class SlimToolbar {
             y = h * (0.5 + (black ? -DOTS_SPREAD : DOTS_SPREAD));
         }
         g.MRY(x, y, r);
+    }
+
+    // Islands: the root's dot in the play colour. Bitwig strokes it in the text's colour and fills it with half of that.
+
+    @Hook(id = "key-root-line", target = aql.class, method = "cfM(Lcom/bitwig/graphics/SYo;ILlWI;)V",
+            at = At.REPLACE_CALL, callOwner = com.bitwig.graphics.SYo.class, call = "Grk()V", occurrence = 1)
+    public static void keyRootLine(com.bitwig.graphics.SYo g) {
+        if (!Islands.on()) g.Grk();
+    }
+
+    @Hook(id = "key-root-fill", target = aql.class, method = "cfM(Lcom/bitwig/graphics/SYo;ILlWI;)V",
+            at = At.REPLACE_CALL, callOwner = com.bitwig.graphics.SYo.class, call = "Hnt(Liok;)V", occurrence = 2)
+    public static void keyRootFill(com.bitwig.graphics.SYo g, iok colour) {
+        aql field = paintingKey;
+        g.Hnt(Islands.on() && field != null ? field.PEn().z().cfM(field) : colour);
     }
 
     // ---- no master recorder ----
@@ -1449,7 +1528,7 @@ public final class SlimToolbar {
     /** Shows or hides the display's parts and labels by their settings (only where that changes something). */
     private static void applyDisplay(dWb main, boolean mayShow) {
         if (main == null) return;
-        java.util.List<?> kids = main.jm_();
+        java.util.List<?> kids = Islands.parts(main);
         for (int k = 0; k < DISPLAY_PARTS.length; k++) {
             int i = DISPLAY_PARTS[k];
             // the position's cell holds the position and the time, each with its own setting: shown with either
@@ -1531,11 +1610,33 @@ public final class SlimToolbar {
     /** Each header row's sides' widths when its parts were last set as the settings say. */
     private static final Map<dYc, Long> SET_UP = new WeakHashMap<>();
 
+    /** Every toolbar already built, set up for the style chosen now (see Islands). */
+    private static void applyStyle() {
+        dnF[] boxes;
+        synchronized (DISPLAY_BOXES) { boxes = DISPLAY_BOXES.toArray(new dnF[0]); }
+        for (dnF b : boxes) try { b.iCS(displayLeft()); } catch (Throwable t) { error("the display's left room", t); }
+        for (dWb main : new java.util.ArrayList<>(MAINS)) {
+            if (main == null) continue;
+            try {
+                Islands.arrange(main);
+                for (aql key : new java.util.ArrayList<>(KEYS)) if (attached(key, main)) relayout(key);
+            } catch (Throwable t) { error("the toolbar's style", t); }
+        }
+        for (dnF frame : new java.util.ArrayList<>(FRAMES.keySet())) try { frame.jbi(); } catch (Throwable t) { error("the toolbar's style", t); }
+    }
+
+    /** Asks a widget and all it is in for their sizes again. */
+    private static void relayout(dve d) {
+        for (dve x = d; x != null; x = x.RbC()) { x.Liq(); if (x instanceof dYc row && HEADER_ROWS.contains(row)) break; }
+        d.jbi();
+    }
+
     static void applySettings() {
         int m = displayMargin();
         dnF[] boxes;
         synchronized (DISPLAY_BOXES) { boxes = DISPLAY_BOXES.toArray(new dnF[0]); }
         for (dnF b : boxes) try { b.dEI(m); b.OzW(m); } catch (Throwable t) { error("the display's room", t); }
+        applyStyle();
         for (dYc row : new java.util.ArrayList<>(HEADER_ROWS)) try { row.jbi(); } catch (Throwable t) { error("the toolbar's height", t); }
         try { bml.preferences.Preferences.refreshBitwig(); } catch (Throwable t) { error("relaying out for the height", t); }
         applyVisibility();
@@ -1811,11 +1912,70 @@ public final class SlimToolbar {
         headerOf = w instanceof aCp project ? project : null;
         try {
             dve header = w.h2a();
-            if (headerOf != null && header instanceof dYc row) { CENTRED.add(row); HEADER_ROWS.add(row); }
+            if (headerOf != null && header instanceof dYc row) {
+                CENTRED.add(row);
+                HEADER_ROWS.add(row);
+                return withTextBoxLayer(header);
+            }
             return header;
         } finally {
             headerOf = null;
         }
+    }
+
+    // ---- typing a value in the toolbar's number fields (tempo, position, time) ----
+    // A number field opens its text box in a layer of the window (duG.sc()) that covers the content only, from below the
+    // header. Bitwig's toolbar is in the content; Slim's is in the header, so its boxes opened above that layer's top
+    // edge: they had the keyboard, but couldn't be seen. The header gets a layer of its own, stacked as Bitwig stacks
+    // the window's (duG.AeR()), and the toolbar's boxes open there. An empty layer takes no clicks.
+
+    /** The stacks made around our header rows: the row, and over it the layer for the text boxes. */
+    private static final Set<dXD> HEADER_STACKS = Collections.newSetFromMap(new WeakHashMap<>());
+
+    private static dve withTextBoxLayer(dve header) {
+        try {
+            dqs layer = dqs.LzO();
+            dXD stack = dXD.d3();
+            stack.MRY(false);
+            stack.HL(header);
+            stack.HL(layer);
+            HEADER_STACKS.add(stack);
+            once("a layer for text boxes over the header");
+            return stack;
+        } catch (Throwable t) {
+            error("making the header's layer for text boxes", t);
+            return header;
+        }
+    }
+
+    /** The text box being placed, while dLC.xcy() runs. */
+    private static dLC textBox;
+
+    @Hook(id = "text-box-open", target = dLC.class, method = "xcy()V", at = At.ENTRY)
+    public static void textBoxOpen(@This dLC box) {
+        textBox = box;
+    }
+
+    /** The layer a text box opens in: the header's for a field in the header, else the window's. */
+    @Hook(id = "text-box-layer", target = dLC.class, method = "xcy()V", at = At.REPLACE_CALL,
+            callOwner = duG.class, call = "sc()Ldqs;", occurrence = 1)
+    public static dqs textBoxLayer(duG window) {
+        dLC box = textBox;
+        textBox = null;
+        if (box != null && !HEADER_STACKS.isEmpty()) {
+            try {
+                for (dve x = box.ELS(); x != null; x = x.RbC()) {
+                    if (!(x instanceof dXD stack) || !HEADER_STACKS.contains(stack)) continue;
+                    for (Object child : stack.jm_()) if (child instanceof dqs layer) {
+                        once("text box opened over the header");
+                        return layer;
+                    }
+                }
+            } catch (Throwable t) {
+                error("choosing the text box's layer", t);
+            }
+        }
+        return window.sc();
     }
 
     /** The logo's place in a project window's header: a slot for the toolbar. */
@@ -1875,6 +2035,7 @@ public final class SlimToolbar {
      */
     @Hook(id = "logo-scale", target = bitwig.obf.dqT.class, method = "cfM(Lcom/bitwig/graphics/SYo;)V", at = At.ENTRY)
     public static void logoScale(@This bitwig.obf.dqT image, @Arg(0) com.bitwig.graphics.SYo g) {
+        paintingImage = image;
         if (scaling != null || !isLogoImage(image)) return;
         try {
             dve b = image;
@@ -1994,7 +2155,8 @@ public final class SlimToolbar {
         once("room above and below the display");
         // left room: as wide as the gap between the transport buttons, so the button before the display sits evenly
         int v = displayMargin();
-        dnF box = dnF.cfM(widget, a + DISPLAY_LEFT_EXTRA, b, Math.max(c, v), Math.max(d, v));
+        displayLeftOwn = a;
+        dnF box = dnF.cfM(widget, displayLeft(), b, Math.max(c, v), Math.max(d, v));
         synchronized (DISPLAY_BOXES) { DISPLAY_BOXES.add(box); }
         return box;
     }
@@ -2109,6 +2271,10 @@ public final class SlimToolbar {
             callOwner = dnF.class, call = "cfM(Ldve;IIII)LdnF;", occurrence = 1)
     public static dnF displayBox(dve row, int a, int b, int c, int d) {
         dnF box = dnF.cfM(row, a, b, c, d);
+        if (row instanceof dWb main && main.Wby() >= 11) {
+            MAINS.add(main);
+            if (Islands.on()) try { Islands.arrange(main); } catch (Throwable t) { error("the toolbar's style", t); }
+        } else once("the display's row not found: a " + (row == null ? "null" : row.getClass().getName()));
         try {
             // the content sat 1 unit low in the box (3 above the text, 1 below): it moves up one
             // (Bitwig's -1 and -1, used as they are: the content spans a unit past the box at the top and the bottom)
@@ -2164,6 +2330,8 @@ public final class SlimToolbar {
                 position.hUR(state == 2 ? box.PEn().LIK() : state == 1 ? box.PEn().z() : null); // null: Bitwig's own
             }
             box.jbi();
+            // the engine went on or off: the transport's capsule changes, and it is wider than the buttons
+            if (Islands.on()) for (dnF frame : FRAMES.keySet()) if (frame != null && attached(box, frame)) frame.jbi();
         } catch (Throwable t) {
             error("following the transport", t);
         }
@@ -2244,6 +2412,7 @@ public final class SlimToolbar {
             lit.tinted = false;
         }
         b.jbi();
+        if (Islands.on()) for (dnF frame : FRAMES.keySet()) if (frame != null && attached(b, frame)) frame.jbi();
     }
 
     private static bitwig.obf.dqT icon(dve w, int depth) {
@@ -2259,8 +2428,17 @@ public final class SlimToolbar {
     @Hook(id = "box-outline", target = dnF.class, method = "a_(Lcom/bitwig/graphics/SYo;)V", at = At.BEFORE_RETURN,
             allReturns = true)
     public static void boxOutline(@This dnF box, @Arg(0) com.bitwig.graphics.SYo g) {
+        if (Islands.on() && FRAMES.containsKey(box)) paintTransport(box, g);
         Live live = BOXES.get(box);
         if (live == null) return;
+        if (Islands.on()) {
+            try {
+                noteBoxHeight(box.yiX());
+                dWb main = displayRow(box);
+                if (main != null) Islands.display(box, main, g);
+            } catch (Throwable t) { error("painting the display's capsules", t); }
+            return;
+        }
         try {
             double w = box.Sxo(), h = box.yiX();
             if (w <= 2 * BOX_RADIUS || h <= 2) return;
@@ -2324,6 +2502,90 @@ public final class SlimToolbar {
         }
     }
 
+    /** Islands: the transport's capsule and the round play button, under the toolbar row they are in. */
+    private static void paintTransport(dnF frame, com.bitwig.graphics.SYo g) {
+        try {
+            java.lang.ref.WeakReference<dYc> ref = FRAMES.get(frame);
+            dYc row = ref != null ? ref.get() : null;
+            if (row == null || !attached(row, frame)) return;
+            for (dve x = row.RbC(); x != frame; x = x.RbC()) if (x instanceof dnF) return; // the innermost paints it
+            dnF box = null;
+            for (dnF b : BOXES.keySet()) if (b != null && attached(b, row)) box = b;
+            dAd play = null;
+            boolean playing = false;
+            for (Map.Entry<dAd, Lit> e : LIT.entrySet()) {
+                if (e.getValue().record || !attached(e.getKey(), row)) continue;
+                play = e.getKey();
+                playing = e.getValue().on.getBoolValue();
+            }
+            if (box == null || play == null) return;
+            for (dWb buttons : TRANSPORT_ROWS) {
+                if (buttons == null || !attached(play, buttons)) continue;
+                Islands.transport(frame, buttons, box, play, playing, g);
+                once("islands: the transport's capsule");
+                return;
+            }
+        } catch (Throwable t) { error("painting the transport's capsule", t); }
+    }
+
+    /** The display box being painted, when its own fill is left out (Islands). */
+    private static dnF unfilled;
+
+    @Hook(id = "box-paint", target = dnF.class, method = "a_(Lcom/bitwig/graphics/SYo;)V", at = At.ENTRY)
+    public static void boxPaint(@This dnF box) {
+        unfilled = Islands.on() && BOXES.containsKey(box) ? box : null;
+    }
+
+    @Hook(id = "box-fill", target = dnF.class, method = "a_(Lcom/bitwig/graphics/SYo;)V", at = At.REPLACE_CALL,
+            callOwner = bitwig.obf.dyL.class, call = "MRY(Lcom/bitwig/graphics/SYo;DDDD)V", occurrence = 1)
+    public static void boxFill(bitwig.obf.dyL painter, com.bitwig.graphics.SYo g, double x, double y, double w, double h) {
+        if (unfilled == null) painter.MRY(g, x, y, w, h);
+    }
+
+    // ---- Islands: icons, the tempo's decimals, the automation dot ----
+
+    /** The image being painted: noted by logoScale, the hook at the start of the same method. */
+    private static bitwig.obf.dqT paintingImage;
+
+    @Hook(id = "island-icon", target = bitwig.obf.dqT.class, method = "cfM(Lcom/bitwig/graphics/SYo;)V", at = At.REPLACE_CALL,
+            callOwner = com.bitwig.graphics.BrJ.class, call = "cfM(Lcom/bitwig/graphics/SYo;DD)V", occurrence = 1)
+    public static void islandIcon(com.bitwig.graphics.BrJ own, com.bitwig.graphics.SYo g, double x, double y) {
+        bitwig.obf.dqT image = paintingImage;
+        try {
+            if (image != null && scaling == null && Islands.on() && inToolbar(image)) {
+                boolean play = false;
+                dve d = image;
+                for (int i = 0; i < 4 && d != null && !play; i++, d = d.RbC()) play = d instanceof dAd b && LIT.containsKey(b) && !LIT.get(b).record;
+                if (Islands.icon(image, g, play)) return;
+            }
+        } catch (Throwable t) { error("drawing an icon", t); }
+        own.cfM(g, x, y);
+    }
+
+    @Hook(id = "number-paint", target = bitwig.obf.dND.class, method = "cfM(Lcom/bitwig/graphics/SYo;)V", at = At.ENTRY)
+    public static void numberPaint(@This bitwig.obf.dND field) {
+        Islands.numberStarts(field);
+    }
+
+    @Hook(id = "number-text", target = bitwig.obf.dND.class,
+            method = "cfM(Ljava/lang/String;Lcom/bitwig/graphics/SYo;Lcom/bitwig/base/geom/FloatRectangle;)V", at = At.REPLACE_CALL,
+            callOwner = com.bitwig.graphics.SYo.class, call = "cfM(DDLjava/lang/String;Liok;)V", occurrence = 1)
+    public static void numberText(com.bitwig.graphics.SYo g, double x, double y, String text, iok colour) {
+        try {
+            if (Islands.on() && Islands.number(g, x, y, text, colour)) return;
+        } catch (Throwable t) { error("drawing the tempo", t); }
+        g.cfM(x, y, text, colour);
+    }
+
+    @Hook(id = "automation-dot", target = bitwig.obf.avb.class, method = "MRY(Lcom/bitwig/graphics/SYo;)V", at = At.REPLACE_CALL,
+            callOwner = bitwig.obf.avb.class, call = "cfM(Lcom/bitwig/graphics/SYo;Liok;Liok;)V", occurrence = 1)
+    public static void automationDot(bitwig.obf.avb field, com.bitwig.graphics.SYo g, iok line, iok fill) {
+        try {
+            if (Islands.on() && inToolbar(field)) { Islands.automationDot(field, g, fill); return; }
+        } catch (Throwable t) { error("drawing an automation dot", t); }
+        field.cfM(g, line, fill);
+    }
+
     // ---- the audio engine's indicator ----
     // A small lamp at the display box's left edge, centred vertically: green with a soft halo while the engine runs,
     // amber while it connects, red when it is off (the "Activate audio engine" button also shows then).
@@ -2365,6 +2627,10 @@ public final class SlimToolbar {
         return step >= -2 ? DISPLAY_V_MARGIN : step >= -4 ? DISPLAY_V_MARGIN - 1 : DISPLAY_V_MARGIN - 2;
     }
     private static final int DISPLAY_LEFT_EXTRA = 16;
+    /** Bitwig's own room at the display's left. */
+    private static int displayLeftOwn = 2;
+
+    private static int displayLeft() { return Islands.on() ? Islands.DISPLAY_LEFT : displayLeftOwn + DISPLAY_LEFT_EXTRA; }
 
     // ---- the Edit menu's quick buttons ----
     // dsp.cfM(dsj, boolean) makes one quick button per action, at Bitwig's toolbar size (w3.TMF x w3.UNj, not
